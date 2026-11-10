@@ -1,0 +1,12 @@
+syntax = "proto3";
+package ivistek.v1;
+
+// Only implemented interfaces are declared. Business protocols arrive with their use cases.
+message HealthRequest { uint32 protocol_major = 1; }
+message HealthReply {
+  string service_id = 1;
+  string role = 2;
+  uint32 protocol_major = 3;
+  repeated string capabilities = 4;
+}
+service Health { rpc Check(HealthRequest) returns (HealthReply); }

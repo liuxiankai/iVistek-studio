@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>工位接入 · iVistek Studio</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <span class="brand">iVistek Studio</span
+      ><span class="badge">工位端设置</span>
+    </header>
+    <main>
+      <div class="heading">
+        <p class="eyebrow">连接与注册</p>
+        <h1>接入工位</h1>
+        <p>在这台工位电脑上连接平台，视频源与检测应用随后在平台中配置。</p>
+      </div>
+      <div id="feedback" role="alert" hidden></div>
+      <form id="settings">
+        <fieldset id="fields" disabled>
+          <section>
+            <div class="section-heading">
+              <span class="number">1</span>
+              <div>
+                <h2>工位身份</h2>
+                <p>每台电脑使用独立编号和数据目录。</p>
+              </div>
+            </div>
+            <div class="grid">
+              <label
+                >工位编号<input
+                  aria-label="工位编号"
+                  name="station_id"
+                  required
+                  maxlength="80"
+                  pattern="[a-zA-Z0-9_.-]{1,80}"
+                  autocomplete="off"
+                /><small>英文字母、数字、短横线、下划线或点。</small></label
+              >
+              <label
+                >工位数据目录<input
+                  aria-label="工位数据目录"
+                  name="data_dir"
+                  required
+                  maxlength="2048"
+                  autocomplete="off"
+                /><small
+                  >此电脑上的完整路径，保存注册身份与运行数据。</small
+                ></label
+              >
+            </div>
+            <p id="identity-note" class="note" hidden>
+              此工位已注册，编号与数据目录已锁定，重启后继续使用原身份。
+            </p>
+          </section>
+          <section>
+            <div class="section-heading">
+              <span class="number">2</span>
+              <div>
+                <h2>连接平台</h2>
+                <p>填写平台的服务连接地址，默认端口为 45101。</p>
+              </div>
+            </div>
+            <div class="grid">
+              <label
+                >平台连接地址<input
+                  aria-label="平台连接地址"
+                  name="platform_address"
+                  required
+                  maxlength="300"
+                  placeholder="192.168.1.10:45101"
+                  autocomplete="off"
+                /><small>格式为 IP 或主机名:端口，不是网页地址。</small></label
+              >
+              <label
+                >接入凭据<input
+                  aria-label="接入凭据"
+                  name="token"
+                  type="password"
+                  maxlength="512"
+                  autocomplete="off"
+                  placeholder="与服务端使用相同凭据"
+                /><small id="token-note"
+                  >凭据仅保存在当前设置进程中，不写入配置文件。</small
+                ></label
+              >
+            </div>
+            <label class="checkbox"
+              ><input
+                name="tls"
+                type="checkbox"
+              />使用证书连接（跨电脑必须启用）</label
+            >
+            <div id="tls-fields" class="grid" hidden>
+              <label
+                >CA 证书路径<input
+                  name="ca"
+                  maxlength="2048"
+                  autocomplete="off"
+              /></label>
+              <label
+                >工位证书路径<input
+                  name="certificate"
+                  maxlength="2048"
+                  autocomplete="off"
+              /></label>
+              <label class="full"
+                >工位私钥路径<input
+                  aria-label="工位私钥路径"
+                  name="key"
+                  maxlength="2048"
+                  autocomplete="off"
+                /><small
+                  >填写文件在这台电脑上的完整路径。工位证书身份须与工位编号一致，并已获平台允许。</small
+                ></label
+              >
+            </div>
+            <details>
+              <summary>其他连接参数</summary>
+              <div class="grid">
+                <label
+                  >平台编号<input
+                    aria-label="平台编号"
+                    name="platform_id"
+                    required
+                    pattern="[a-zA-Z0-9_.-]{1,80}"
+                    maxlength="80"
+                  /><small>与服务端配置的编号一致。</small></label
+                >
+                <label
+                  >工位监听地址<input
+                    aria-label="工位监听地址"
+                    name="local_address"
+                    required
+                    maxlength="300"
+                  /><small
+                    >通常保持本机回环地址；同机多个工位须使用不同端口。</small
+                  ></label
+                >
+              </div>
+            </details>
+          </section>
+        </fieldset>
+        <section class="status-section">
+          <div class="section-heading">
+            <span class="number">3</span>
+            <div>
+              <h2>检查并启动</h2>
+              <p>
+                测试连接不会注册工位；启动并收到平台确认后，工位才会显示在线。
+              </p>
+            </div>
+          </div>
+          <div id="status" role="status">正在读取设置…</div>
+          <div class="actions">
+            <button type="button" id="test" disabled>测试连接</button>
+            <button type="button" id="save" disabled>仅保存配置</button>
+            <button type="submit" id="start" class="primary" disabled>
+              保存并启动工位
+            </button>
+            <button type="button" id="stop" hidden>停止工位</button>
+          </div>
+          <p class="note">
+            启动后请保持启动窗口运行。关闭浏览器页面不会停止工位；在此页点击停止，或在启动窗口按
+            Ctrl+C 退出。
+          </p>
+        </section>
+      </form>
+      <footer>
+        配置文件：<span id="config-path">—</span>
+        <p>
+          分别启动两端时，请使用服务端管理员提供的凭据。同机一键启动的临时凭据不能用于另一个独立启动窗口。
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

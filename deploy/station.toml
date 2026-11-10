@@ -1,0 +1,10 @@
+[nodes.station]
+service_id = "station-local"
+data_dir = "../station/var/station"
+[nodes.station.endpoint]
+address = "127.0.0.1:45104"
+
+[remotes.platform]
+service_id = "platform-local"
+[remotes.platform.endpoint]
+address = "127.0.0.1:45101"

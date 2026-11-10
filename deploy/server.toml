@@ -1,0 +1,21 @@
+[web]
+host = "127.0.0.1"
+port = 8100
+
+[nodes.platform]
+service_id = "platform-local"
+data_dir = "../server/var/platform"
+[nodes.platform.endpoint]
+address = "127.0.0.1:45101"
+
+[nodes.trainer]
+service_id = "trainer-local"
+data_dir = "../server/var/trainer"
+[nodes.trainer.endpoint]
+address = "127.0.0.1:45102"
+
+[nodes.inference]
+service_id = "inference-local"
+data_dir = "../server/var/inference"
+[nodes.inference.endpoint]
+address = "127.0.0.1:45103"

@@ -1,0 +1,12 @@
+[project]
+name = "ivistek-plugin-sdk"
+version = "0.2.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["pydantic>=2.12,<3"]
+
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ivistek_plugin_sdk"]

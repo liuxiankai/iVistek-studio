@@ -1,0 +1,60 @@
+name: Quality
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  python:
+    defaults:
+      run:
+        working-directory: server
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.10.9'
+      - run: uv sync --frozen
+      - run: uv sync --frozen
+        working-directory: station
+      - run: uv run ruff check --config pyproject.toml platform trainer inference plugins ../shared tests
+      - run: uv run ruff format --check --config pyproject.toml platform trainer inference plugins ../shared tests
+      - run: uv run mypy
+      - run: uv run ruff check .
+        working-directory: station
+      - run: uv run ruff format --check .
+        working-directory: station
+      - run: uv run mypy
+        working-directory: station
+      - run: uv run python ../shared/tools/check_architecture.py
+      - run: uv run python ../shared/tools/generate_protocols.py --check
+      - run: uv run pytest
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.10.9'
+      - run: uv sync --frozen
+        working-directory: station
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: server/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: server/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:ui

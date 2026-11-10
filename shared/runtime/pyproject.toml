@@ -1,0 +1,15 @@
+[project]
+name = "ivistek-runtime"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["ivistek-contracts", "pydantic>=2.10,<3", "filelock>=3.20,<4", "psutil>=7,<8"]
+
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ivistek_runtime"]
+
+[tool.uv.sources]
+ivistek-contracts = { path = "../contracts", editable = true }

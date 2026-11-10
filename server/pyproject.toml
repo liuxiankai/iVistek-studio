@@ -1,0 +1,66 @@
+[project]
+name = "ivistek-server"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["ivistek-platform", "ivistek-trainer", "ivistek-inference"]
+
+[project.optional-dependencies]
+training = ["ivistek-trainer[engine]", "torch==2.11.0", "torchvision==0.26.0"]
+inference = ["ivistek-inference[engine]", "torch==2.11.0", "torchvision==0.26.0"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["platform", "trainer", "inference", "plugins/sdk", "plugins/detection", "plugins/brake_valve", "plugins/quantity"]
+
+[tool.uv.sources]
+ivistek-platform = { workspace = true }
+ivistek-plugin-sdk = { workspace = true }
+ivistek-scene-detection = { workspace = true }
+ivistek-scene-brake-valve = { workspace = true }
+ivistek-scene-quantity = { workspace = true }
+ivistek-trainer = { workspace = true }
+ivistek-inference = { workspace = true }
+ivistek-contracts = { path = "../shared/contracts", editable = true }
+ivistek-runtime = { path = "../shared/runtime", editable = true }
+torch = [{ index = "pytorch-cu126", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu126", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[dependency-groups]
+build = ["nuitka==4.3.5", "packaging==26.3"]
+dev = [
+  "ruff==0.14.14", "mypy>=1.18,<2", "pytest>=8.4,<9", "httpx>=0.28,<1",
+  "grpcio-tools==1.76.0", "grpc-stubs>=1.53,<2", "types-protobuf>=6.32,<7",
+  "psutil>=7,<8", "types-psutil>=7,<8", "cryptography>=46,<47",
+  "websockets>=15,<16",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = ["../shared/contracts/src/ivistek_contracts/v1"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+files = ["platform/src", "trainer/src", "inference/src", "plugins/sdk/src", "plugins/detection/src", "plugins/brake_valve/src", "plugins/quantity/src", "../shared/runtime/src", "../shared/tools"]
+python_version = "3.13"
+disallow_untyped_defs = true
+check_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["grpc_tools", "grpc_tools.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::ResourceWarning"]

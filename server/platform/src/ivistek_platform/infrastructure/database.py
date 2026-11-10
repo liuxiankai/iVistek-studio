@@ -1,0 +1,268 @@
+"""Versioned SQLite storage. Connections and transactions have explicit lifetimes."""
+
+import json
+import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+MIGRATIONS = (
+    (
+        1,
+        (
+            "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, description TEXT NOT NULL, task TEXT NOT NULL CHECK(task='detect'), archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE categories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL, name_key TEXT NOT NULL, color TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(project_id,name_key))",
+            "CREATE TABLE imports (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE import_items (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL REFERENCES imports(id), filename TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', image_id TEXT, created_at TEXT NOT NULL)",
+            "CREATE TABLE images (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), batch_id TEXT NOT NULL REFERENCES imports(id), filename TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, media_type TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT, UNIQUE(project_id,sha256))",
+            "CREATE TABLE image_references (image_id TEXT NOT NULL REFERENCES images(id), owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, PRIMARY KEY(image_id,owner_type,owner_id))",
+            "CREATE INDEX images_project_page ON images(project_id,deleted_at,created_at,id)",
+            "CREATE INDEX imports_project ON imports(project_id,created_at)",
+            "CREATE INDEX import_items_batch ON import_items(batch_id,state)",
+        ),
+    ),
+    (
+        2,
+        (
+            "CREATE TABLE video_imports (batch_id TEXT PRIMARY KEY REFERENCES imports(id), interval_seconds REAL NOT NULL, start_seconds REAL NOT NULL, end_seconds REAL, filename TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL DEFAULT '', size_bytes INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', duration_seconds REAL, position_seconds REAL NOT NULL DEFAULT 0, extracted INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')",
+            "CREATE TABLE video_frames (item_id TEXT PRIMARY KEY REFERENCES import_items(id), timestamp_seconds REAL NOT NULL)",
+        ),
+    ),
+    (
+        3,
+        (
+            "CREATE TABLE annotations (image_id TEXT PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE, task TEXT NOT NULL CHECK(task='detect'), state TEXT NOT NULL CHECK(state IN ('unannotated','draft','completed','empty')), revision INTEGER NOT NULL, mutation_id TEXT NOT NULL, payload_hash TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE annotation_boxes (image_id TEXT NOT NULL REFERENCES annotations(image_id) ON DELETE CASCADE, id TEXT NOT NULL, category_id TEXT NOT NULL REFERENCES categories(id), x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL, ordinal INTEGER NOT NULL, PRIMARY KEY(image_id,id))",
+            "CREATE INDEX annotation_boxes_category ON annotation_boxes(category_id,image_id)",
+        ),
+    ),
+    (4, ("ALTER TABLE categories ADD COLUMN description TEXT NOT NULL DEFAULT ''",)),
+    (
+        5,
+        (
+            "CREATE TABLE dataset_versions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL, name_key TEXT NOT NULL, description TEXT NOT NULL, base_version_id TEXT REFERENCES dataset_versions(id), request_id TEXT NOT NULL, request_hash TEXT NOT NULL, fingerprint TEXT NOT NULL, options_json TEXT NOT NULL, report_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(project_id,name_key), UNIQUE(project_id,request_id))",
+            "CREATE TABLE dataset_categories (version_id TEXT NOT NULL REFERENCES dataset_versions(id) ON DELETE CASCADE, category_id TEXT NOT NULL REFERENCES categories(id), class_index INTEGER NOT NULL, snapshot_json TEXT NOT NULL, PRIMARY KEY(version_id,category_id), UNIQUE(version_id,class_index))",
+            "CREATE TABLE dataset_images (version_id TEXT NOT NULL REFERENCES dataset_versions(id) ON DELETE CASCADE, image_id TEXT NOT NULL REFERENCES images(id), split TEXT NOT NULL CHECK(split IN ('train','val','test')), source_group TEXT NOT NULL, snapshot_json TEXT NOT NULL, PRIMARY KEY(version_id,image_id))",
+            "CREATE INDEX dataset_versions_project ON dataset_versions(project_id,created_at)",
+            "CREATE INDEX dataset_images_page ON dataset_images(version_id,split,image_id)",
+        ),
+    ),
+    (
+        6,
+        (
+            "CREATE TABLE training_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), dataset_id TEXT NOT NULL REFERENCES dataset_versions(id), base_model_id TEXT REFERENCES model_versions(id), name TEXT NOT NULL, request_id TEXT NOT NULL, request_hash TEXT NOT NULL, options_json TEXT NOT NULL, state TEXT NOT NULL, cancel_requested INTEGER NOT NULL DEFAULT 0, remote_accepted INTEGER NOT NULL DEFAULT 0, dataset_sha256 TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 0, metrics_json TEXT NOT NULL DEFAULT '{}', error TEXT NOT NULL DEFAULT '', log_tail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id,request_id))",
+            "CREATE TABLE model_versions (id TEXT PRIMARY KEY REFERENCES training_tasks(id), project_id TEXT NOT NULL REFERENCES projects(id), dataset_id TEXT NOT NULL REFERENCES dataset_versions(id), name TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, metrics_json TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE INDEX training_tasks_project ON training_tasks(project_id,created_at)",
+            "CREATE INDEX model_versions_project ON model_versions(project_id,created_at)",
+        ),
+    ),
+    (
+        7,
+        (
+            "CREATE TABLE validation_runs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), model_id TEXT NOT NULL REFERENCES model_versions(id), dataset_id TEXT NOT NULL REFERENCES dataset_versions(id), name TEXT NOT NULL, request_id TEXT NOT NULL, request_hash TEXT NOT NULL, options_json TEXT NOT NULL, context_json TEXT NOT NULL, state TEXT NOT NULL, cancel_requested INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, completed INTEGER NOT NULL DEFAULT 0, counts_json TEXT NOT NULL DEFAULT '{}', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id,request_id))",
+            "CREATE TABLE validation_results (run_id TEXT NOT NULL REFERENCES validation_runs(id), image_id TEXT NOT NULL REFERENCES images(id), tp INTEGER NOT NULL, fp INTEGER NOT NULL, fn INTEGER NOT NULL, result_json TEXT NOT NULL, PRIMARY KEY(run_id,image_id))",
+            "CREATE INDEX validation_runs_project ON validation_runs(project_id,created_at)",
+        ),
+    ),
+    (
+        8,
+        (
+            "CREATE TABLE validation_reviews (run_id TEXT NOT NULL, image_id TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','confirmed','corrected')), annotation_revision INTEGER, note TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(run_id,image_id), FOREIGN KEY(run_id,image_id) REFERENCES validation_results(run_id,image_id))",
+            "CREATE INDEX validation_reviews_page ON validation_reviews(created_at,run_id,image_id)",
+        ),
+    ),
+    (
+        9,
+        (
+            "CREATE TABLE stations (id TEXT PRIMARY KEY,name TEXT NOT NULL,registration_hash TEXT NOT NULL,boot_id TEXT NOT NULL,hostname TEXT NOT NULL,os TEXT NOT NULL,agent_version TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 0,applied_revision INTEGER NOT NULL DEFAULT 0,config_json TEXT NOT NULL DEFAULT '[]',status_json TEXT NOT NULL DEFAULT '[]',config_error TEXT NOT NULL DEFAULT '',last_seen REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)",
+            "CREATE TABLE station_config_versions (station_id TEXT NOT NULL REFERENCES stations(id),revision INTEGER NOT NULL,request_id TEXT NOT NULL,request_hash TEXT NOT NULL,config_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(station_id,revision),UNIQUE(station_id,request_id))",
+        ),
+    ),
+    (
+        10,
+        (
+            "ALTER TABLE stations ADD COLUMN detection_protocol INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE stations ADD COLUMN detection_status_json TEXT NOT NULL DEFAULT '[]'",
+            "CREATE TABLE detection_apps (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),name TEXT NOT NULL,revision INTEGER NOT NULL,config_json TEXT NOT NULL,deleted_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)",
+            "CREATE TABLE detection_app_versions (app_id TEXT NOT NULL REFERENCES detection_apps(id),revision INTEGER NOT NULL,request_id TEXT NOT NULL UNIQUE,request_hash TEXT NOT NULL,config_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(app_id,revision))",
+            "CREATE TABLE detection_sessions (id TEXT PRIMARY KEY,app_id TEXT NOT NULL REFERENCES detection_apps(id),app_revision INTEGER NOT NULL,station_id TEXT NOT NULL REFERENCES stations(id),source_id TEXT NOT NULL,station_revision INTEGER NOT NULL,boot_id TEXT NOT NULL,request_id TEXT NOT NULL UNIQUE,context_json TEXT NOT NULL,state TEXT NOT NULL,error TEXT NOT NULL DEFAULT '',processed INTEGER NOT NULL DEFAULT 0,result_json TEXT NOT NULL DEFAULT '{}',expires_at REAL NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX detection_station_active ON detection_sessions(station_id) WHERE state IN ('loading','waiting','running')",
+            "CREATE INDEX detection_sessions_app ON detection_sessions(app_id,created_at)",
+        ),
+    ),
+    (
+        11,
+        (
+            "ALTER TABLE stations ADD COLUMN field_config_json TEXT NOT NULL DEFAULT '{}'",
+            "ALTER TABLE stations ADD COLUMN field_revision INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE stations ADD COLUMN field_applied_revision INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE stations ADD COLUMN field_protocol INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE stations ADD COLUMN field_state TEXT NOT NULL DEFAULT 'disabled'",
+            "ALTER TABLE stations ADD COLUMN field_error TEXT NOT NULL DEFAULT ''",
+            "CREATE TABLE field_config_versions (station_id TEXT NOT NULL REFERENCES stations(id), revision INTEGER NOT NULL, request_id TEXT NOT NULL UNIQUE, request_hash TEXT NOT NULL, config_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(station_id,revision))",
+            "ALTER TABLE detection_apps ADD COLUMN external_code TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE detection_apps ADD COLUMN station_id TEXT NOT NULL DEFAULT ''",
+            "CREATE UNIQUE INDEX detection_external_code ON detection_apps(station_id,external_code) WHERE external_code<>'' AND deleted_at IS NULL",
+        ),
+    ),
+    (
+        12,
+        (
+            "ALTER TABLE stations ADD COLUMN diagnostic_protocol INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE stations ADD COLUMN field_metrics_json TEXT NOT NULL DEFAULT '{}'",
+            "CREATE TABLE station_diagnostics (id TEXT PRIMARY KEY,station_id TEXT NOT NULL REFERENCES stations(id),boot_id TEXT NOT NULL,field_revision INTEGER NOT NULL,station_revision INTEGER NOT NULL,app_id TEXT NOT NULL,app_revision INTEGER NOT NULL,request_hash TEXT NOT NULL,transport TEXT NOT NULL,command_json TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',reply_json TEXT NOT NULL DEFAULT '{}',error_code TEXT NOT NULL DEFAULT '',elapsed_ms REAL NOT NULL DEFAULT 0,created_at REAL NOT NULL,expires_at REAL NOT NULL)",
+            "CREATE UNIQUE INDEX station_diagnostic_pending ON station_diagnostics(station_id) WHERE state='pending'",
+            "CREATE INDEX station_diagnostic_history ON station_diagnostics(station_id,created_at)",
+        ),
+    ),
+    (
+        13,
+        (
+            "ALTER TABLE detection_sessions ADD COLUMN end_reason TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE detection_sessions ADD COLUMN plugin_end_json TEXT NOT NULL DEFAULT '{}'",
+            "CREATE INDEX detection_pending_end ON detection_sessions(id) WHERE state NOT IN ('loading','waiting','running') AND plugin_end_json='{}'",
+        ),
+    ),
+    (14, ()),
+    (
+        15,
+        (
+            "ALTER TABLE detection_sessions ADD COLUMN replaces_session_id TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE detection_sessions ADD COLUMN replaced_by_session_id TEXT NOT NULL DEFAULT ''",
+        ),
+    ),
+    (
+        16,
+        (
+            "ALTER TABLE detection_sessions ADD COLUMN ended_at TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE detection_sessions ADD COLUMN evidence_saved INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE detection_sessions ADD COLUMN evidence_signature TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE detection_sessions ADD COLUMN evidence_outcome TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE detection_sessions ADD COLUMN evidence_at REAL NOT NULL DEFAULT 0",
+            "CREATE TRIGGER detection_end_time AFTER UPDATE OF state ON detection_sessions WHEN OLD.state IN ('loading','waiting','running') AND NEW.state NOT IN ('loading','waiting','running') BEGIN UPDATE detection_sessions SET ended_at=NEW.updated_at WHERE id=NEW.id; END",
+            "CREATE INDEX detection_records_time ON detection_sessions(created_at DESC,id)",
+            "CREATE INDEX detection_records_station ON detection_sessions(station_id,created_at DESC,id)",
+            "CREATE INDEX detection_records_product ON detection_sessions(COALESCE(NULLIF(json_extract(context_json,'$.product_id'),''),json_extract(context_json,'$.external_trigger.product_id'),''),created_at DESC,id DESC)",
+            "CREATE TABLE detection_record_policy (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, save_images INTEGER NOT NULL DEFAULT 1, retention_days INTEGER NOT NULL DEFAULT 30, max_storage_mb INTEGER NOT NULL DEFAULT 256, max_per_session INTEGER NOT NULL DEFAULT 100, interval_seconds REAL NOT NULL DEFAULT 2, used_bytes INTEGER NOT NULL DEFAULT 0, event_count INTEGER NOT NULL DEFAULT 0)",
+            "INSERT INTO detection_record_policy(id) VALUES (1)",
+            "CREATE TABLE detection_evidence (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES detection_sessions(id) ON DELETE CASCADE, sequence INTEGER NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL, recorded_at REAL NOT NULL, result_json TEXT NOT NULL, jpeg BLOB, size_bytes INTEGER NOT NULL, UNIQUE(session_id,sequence))",
+            "CREATE INDEX detection_evidence_expiry ON detection_evidence(recorded_at,id)",
+            "CREATE INDEX detection_evidence_session ON detection_evidence(session_id,id DESC)",
+            "CREATE TRIGGER detection_evidence_added AFTER INSERT ON detection_evidence BEGIN UPDATE detection_record_policy SET used_bytes=used_bytes+NEW.size_bytes,event_count=event_count+1 WHERE id=1; END",
+            "CREATE TRIGGER detection_evidence_removed AFTER DELETE ON detection_evidence BEGIN UPDATE detection_record_policy SET used_bytes=used_bytes-OLD.size_bytes,event_count=event_count-1 WHERE id=1; END",
+        ),
+    ),
+    (
+        17,
+        (
+            "UPDATE annotations SET state=CASE WHEN EXISTS (SELECT 1 FROM annotation_boxes b WHERE b.image_id=annotations.image_id) THEN 'completed' ELSE 'unannotated' END WHERE state='draft'",
+            "DELETE FROM image_references WHERE owner_type='annotation' AND image_id IN (SELECT image_id FROM annotations WHERE state='unannotated')",
+        ),
+    ),
+    (
+        18,
+        (
+            "CREATE TABLE model_exports (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), model_id TEXT NOT NULL REFERENCES model_versions(id), request_id TEXT NOT NULL, options_json TEXT NOT NULL, state TEXT NOT NULL, cancel_requested INTEGER NOT NULL DEFAULT 0, remote_accepted INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', log_tail TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL DEFAULT '', size_bytes INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id,request_id))",
+            "CREATE INDEX model_exports_model ON model_exports(project_id,model_id,created_at DESC)",
+        ),
+    ),
+)
+
+
+def migrate_category_identifiers(connection: sqlite3.Connection) -> None:
+    """Preserve category IDs and original labels when introducing ASCII identifiers."""
+    rows = connection.execute(
+        "SELECT id,project_id,name FROM categories ORDER BY project_id,id"
+    ).fetchall()
+    used = {(row["project_id"], row["name"].casefold()) for row in rows}
+    for row in rows:
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,59}", row["name"]):
+            continue
+        base = f"class_{row['id']}"
+        name, suffix = base, 1
+        while (row["project_id"], name.casefold()) in used:
+            name = f"{base}_{suffix}"
+            suffix += 1
+        used.add((row["project_id"], name.casefold()))
+        connection.execute(
+            "UPDATE categories SET name=?,name_key=?,description=? WHERE id=?",
+            (name, name.casefold(), row["name"], row["id"]),
+        )
+
+
+def migrate_detection_plans(connection: sqlite3.Connection) -> None:
+    """Convert current single-plan applications; historical snapshots remain immutable."""
+    fields = {
+        "model_id",
+        "model_name",
+        "model_sha256",
+        "plugin_id",
+        "plugin_name",
+        "plugin_version",
+        "plugin_contract",
+        "plugin_config",
+        "confidence",
+        "image_size",
+        "device",
+        "task",
+        "categories",
+    }
+    for row in connection.execute("SELECT id,config_json FROM detection_apps").fetchall():
+        config = json.loads(row["config_json"])
+        plan = {key: config.pop(key) for key in fields if key in config}
+        plan.update(id="default", name="默认方案", inspection_item="default", match={})
+        config["plans"] = [plan]
+        connection.execute(
+            "UPDATE detection_apps SET config_json=? WHERE id=?",
+            (json.dumps(config, ensure_ascii=False), row["id"]),
+        )
+
+
+class Database:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    @contextmanager
+    def connect(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA busy_timeout=10000")
+            connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield connection
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def migrate(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.path, timeout=10)
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+        finally:
+            connection.close()
+        with self.connect(write=True) as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+            )
+            versions = {
+                row[0] for row in connection.execute("SELECT version FROM schema_migrations")
+            }
+            known = {version for version, _ in MIGRATIONS}
+            if not versions <= known:
+                raise RuntimeError("数据库版本高于当前程序，请使用匹配的程序版本")
+            for version, statements in MIGRATIONS:
+                if version in versions:
+                    continue
+                for statement in statements:
+                    connection.execute(statement)
+                if version == 4:
+                    migrate_category_identifiers(connection)
+                if version == 14:
+                    migrate_detection_plans(connection)
+                connection.execute("INSERT INTO schema_migrations(version) VALUES (?)", (version,))

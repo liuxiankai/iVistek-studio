@@ -1,0 +1,53 @@
+syntax = "proto3";
+package ivistek.v1;
+
+// Resources are content addressed. No local paths cross the service boundary.
+service Training {
+  rpc Info (TrainingEmpty) returns (TrainingInfo);
+  rpc HasBlob (BlobKey) returns (BlobPresence);
+  rpc Upload (stream BlobChunk) returns (BlobKey);
+  rpc Submit (TrainingSpec) returns (TrainingJob);
+  rpc SubmitExport (OnnxExportSpec) returns (TrainingJob);
+  rpc Get (JobKey) returns (TrainingJob);
+  rpc Cancel (JobKey) returns (TrainingJob);
+  rpc Download (JobKey) returns (stream BlobChunk);
+}
+message TrainingEmpty {}
+message TrainingInfo { bool installed = 1; string engine_version = 2; string message = 3; }
+message BlobKey { string sha256 = 1; }
+message BlobPresence { bool exists = 1; }
+// First chunk carries hash and total size; following chunks carry data only.
+message BlobChunk { string sha256 = 1; uint64 size = 2; bytes data = 3; }
+message JobKey { string id = 1; }
+// Uses the same durable single-slot queue and Get/Cancel/Download lifecycle.
+message OnnxExportSpec {
+  string id = 1;
+  string weights_sha256 = 2;
+  uint32 image_size = 3;
+  bool dynamic = 4;
+}
+message TrainingSpec {
+  string id = 1;
+  string dataset_sha256 = 2;
+  string preset = 3;
+  string weights_sha256 = 4;
+  uint32 epochs = 5;
+  uint32 image_size = 6;
+  uint32 batch = 7;
+  string device = 8;
+  uint32 seed = 9;
+  optional uint32 workers = 10;
+  optional bool amp = 11;
+  optional string image_cache = 12;
+}
+message TrainingJob {
+  string id = 1;
+  string state = 2;
+  uint32 epoch = 3;
+  uint32 epochs = 4;
+  map<string, double> metrics = 5;
+  string error = 6;
+  string log_tail = 7;
+  string artifact_sha256 = 8;
+  uint64 artifact_size = 9;
+}

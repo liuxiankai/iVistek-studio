@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test'
+
+test('video range extraction creates a browseable batch with source timestamps', async ({ page, request }) => {
+  test.skip(!process.env.IVISTEK_LIVE || !process.env.IVISTEK_TEST_VIDEO, 'Provide isolated backend and a 3-second video fixture')
+  const created = await request.post('/api/projects', { data: { name: `视频验收 ${Date.now()}` } })
+  expect(created.ok()).toBe(true)
+  const project = await created.json()
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(`/projects/${project.id}/imports`)
+  await page.getByRole('button', { name: '视频抽帧', exact: true }).click()
+  await page.getByLabel('选择导入视频').setInputFiles(process.env.IVISTEK_TEST_VIDEO!)
+  await page.getByLabel('批次名称', { exact: true }).fill('现场视频抽帧验收')
+  await page.getByLabel('抽帧间隔（秒）', { exact: true }).fill('0.5')
+  await page.getByLabel('开始时间（秒）', { exact: true }).fill('0.5')
+  await page.getByLabel('结束时间（秒）', { exact: true }).fill('0.2')
+  await page.getByLabel('批次名称', { exact: true }).click()
+  await expect(page.getByRole('button', { name: '上传并抽帧' })).toBeDisabled()
+  await page.getByLabel('结束时间（秒）', { exact: true }).fill('2')
+  await page.getByLabel('批次名称', { exact: true }).click()
+  await expect(page.getByText(/预计最多 3 张/)).toBeVisible()
+  await page.screenshot({ path: 'var/verification/video-import-options.png', fullPage: true })
+  await page.getByRole('button', { name: '上传并抽帧' }).click()
+  const batch = page.locator('.batch-card').filter({ hasText: '现场视频抽帧验收' })
+  await expect(batch).toContainText('处理完成', { timeout: 20000 })
+  await expect(batch).toContainText('成功 3')
+  await batch.getByRole('link', { name: '查看图片' }).click()
+  await expect(page.locator('.image-card')).toHaveCount(3)
+  await page.locator('.image-preview').first().click()
+  await expect(page.getByRole('dialog')).toContainText('来源视频：')
+  await expect(page.getByRole('dialog')).toContainText('秒')
+  await expect(page.getByRole('dialog').getByRole('img')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('stopping a video upload cancels its batch and restores form controls', async ({ page, request }) => {
+  test.skip(!process.env.IVISTEK_LIVE || !process.env.IVISTEK_TEST_VIDEO, 'Provide isolated backend and a video fixture')
+  const project = await (await request.post('/api/projects', { data: { name: `取消视频 ${Date.now()}` } })).json()
+  let release: () => void = () => {}
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/imports/*/video?*', async route => { await delayed; await route.abort() })
+  try {
+    await page.goto(`/projects/${project.id}/imports`)
+    await page.getByRole('button', { name: '视频抽帧', exact: true }).click()
+    await page.getByLabel('选择导入视频').setInputFiles(process.env.IVISTEK_TEST_VIDEO!)
+    await page.getByLabel('批次名称', { exact: true }).fill('中断上传')
+    const uploading = page.waitForRequest('**/imports/*/video?*')
+    await page.getByRole('button', { name: '上传并抽帧' }).click()
+    await uploading
+    await expect(page.getByRole('button', { name: '图片导入', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: '停止上传', exact: true }).click()
+    await expect(page.locator('.batch-card').filter({ hasText: '中断上传' })).toContainText('已取消')
+    await expect(page.getByRole('button', { name: '上传并抽帧' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '图片导入', exact: true })).toBeEnabled()
+  } finally { release() }
+})

@@ -1,0 +1,44 @@
+syntax = "proto3";
+package ivistek.v1;
+
+// Content crosses RPC boundaries; filesystem paths never do.
+service Inference {
+  rpc Info (InferenceEmpty) returns (InferenceInfo);
+  rpc HasModel (ModelKey) returns (ModelPresence);
+  rpc UploadModel (stream ModelChunk) returns (ModelKey);
+  rpc Predict (stream PredictChunk) returns (Prediction);
+}
+message InferenceEmpty {}
+message InferenceInfo { bool installed = 1; string engine_version = 2; string message = 3; }
+message ModelKey { string sha256 = 1; }
+message ModelPresence { bool exists = 1; }
+// First chunk contains metadata only, subsequent chunks contain data only.
+message ModelChunk { string sha256 = 1; uint64 size = 2; bytes data = 3; }
+message PredictSpec {
+  string model_sha256 = 1;
+  string image_sha256 = 2;
+  uint64 image_size_bytes = 3;
+  double confidence = 4;
+  uint32 image_size = 5;
+  string device = 6;
+}
+message PredictChunk { oneof payload { PredictSpec spec = 1; bytes data = 2; } }
+message Detection {
+  uint32 class_index = 1;
+  double confidence = 2;
+  double x = 3;
+  double y = 4;
+  double width = 5;
+  double height = 6;
+}
+message Prediction {
+  repeated string names = 1;
+  repeated Detection detections = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  double elapsed_ms = 5;
+  bool limit_reached = 6;
+  // elapsed_ms includes decode, preparation, model computation and result packing.
+  double model_ms = 7;
+  double decode_ms = 8;
+}
