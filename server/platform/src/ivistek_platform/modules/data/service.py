@@ -28,6 +28,10 @@ class DataService:
 
     def start(self) -> None:
         with self.db.connect(write=True) as connection:
+            # The instance lock guarantees no request from a prior process still owns a lease.
+            connection.execute(
+                "DELETE FROM image_references WHERE owner_type IN ('assistance','dataset-export')"
+            )
             connection.execute("UPDATE imports SET state='queued' WHERE state='running'")
             connection.execute("UPDATE import_items SET state='pending' WHERE state='running'")
         # Startup owns the instance lock: no request can still be writing these partial files.
@@ -331,9 +335,9 @@ class DataService:
                 row = connection.execute(
                     "SELECT state FROM import_items WHERE id=?", (identifier,)
                 ).fetchone()
-            if row and row["state"] != "running":
+            if not row or row["state"] != "running":
                 self.files.staged(identifier).unlink(missing_ok=True)
-                if row["state"] in ("cancelled", "failed"):
+                if not row or row["state"] in ("cancelled", "failed"):
                     self.files.original(identifier).unlink(missing_ok=True)
                     self.files.thumbnail(identifier).unlink(missing_ok=True)
         return True

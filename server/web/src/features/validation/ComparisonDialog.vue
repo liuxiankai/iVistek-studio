@@ -336,22 +336,22 @@ onUnmounted(() => {
   gap: 14px;
 }
 .comparison-grid button {
-  border: 1px solid #e2e7ee;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   text-align: left;
   overflow: hidden;
   cursor: pointer;
   padding: 0 0 12px;
 }
 .comparison-grid button:hover {
-  border-color: #5586e8;
+  border-color: var(--accent);
 }
 .comparison-grid img {
   width: 100%;
   height: 125px;
   object-fit: contain;
-  background: #eef1f5;
+  background: var(--surface-variant);
 }
 .comparison-grid strong,
 .comparison-grid span {

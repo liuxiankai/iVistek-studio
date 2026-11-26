@@ -88,14 +88,18 @@ onUnmounted(() => {
 .plugin-status {
   margin: 24px 0;
 }
+.plugin-status .service-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .plugin-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 16px 20px;
-}
-.plugin-row + .plugin-row {
-  border-top: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 </style>

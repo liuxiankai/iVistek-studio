@@ -6,6 +6,7 @@ from fastapi import APIRouter, Header, Query, Response
 from ivistek_runtime.config import Node, is_loopback
 
 from .communication import CommunicationInput, Communications
+from .diagnostic_live import LiveInput
 from .diagnostics import DiagnosticInput
 from .models import StationConfigInput
 from .service import Stations
@@ -25,6 +26,10 @@ def station_routes(service: Stations, node: Node) -> APIRouter:
     @router.post("/{station_id}/diagnostics", status_code=202)
     def commission(station_id: str, values: DiagnosticInput) -> dict[str, object]:
         return service.diagnostics.create(station_id, values)
+
+    @router.post("/{station_id}/diagnostics/connection")
+    def diagnostic_connection(station_id: str, values: LiveInput) -> dict[str, object]:
+        return service.diagnostics.connection(station_id, values)
 
     @router.get("/{station_id}/communication")
     def communication(station_id: str) -> dict[str, object]:

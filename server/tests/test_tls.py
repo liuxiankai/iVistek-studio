@@ -135,3 +135,38 @@ def test_mutual_tls_checks_client_identity(node, certificates):
             protocol.HealthStub(channel).Check(
                 messages.HealthRequest(protocol_major=1), metadata=credentials(client), timeout=1
             )
+
+
+def test_pairing_code_does_not_bypass_client_certificate_identity(node, certificates):
+    from ivistek_contracts.v1.pairing_pb2 import PairingRequest
+    from ivistek_contracts.v1.pairing_pb2_grpc import (
+        StationPairingStub,
+        add_StationPairingServicer_to_server,
+    )
+    from ivistek_platform.modules.stations.pairing import Pairing
+
+    node.endpoint.tls = certificates("pairing-server", True)
+    node.allowed_peers = ["station-01", "station-02"]
+    service = Pairing(node)
+    code = service.issue()["code"]
+    request = PairingRequest(code=code, platform_id=node.service_id, station_id="station-01")
+    wrong = Endpoint(address=node.endpoint.address, tls=certificates("station-02"))
+    correct = Endpoint(address=node.endpoint.address, tls=certificates("station-01"))
+    with serve(
+        "platform", node, lambda server: add_StationPairingServicer_to_server(service, server)
+    ):
+        with connect(wrong) as channel, pytest.raises(grpc.RpcError) as denied:
+            StationPairingStub(channel).Exchange(request, timeout=2)
+        assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
+        with (
+            grpc.secure_channel(
+                node.endpoint.address,
+                grpc.ssl_channel_credentials(node.endpoint.tls.ca.read_bytes()),
+            ) as channel,
+            pytest.raises(grpc.RpcError),
+        ):
+            StationPairingStub(channel).Exchange(request, timeout=1)
+        with connect(correct) as channel:
+            assert (
+                StationPairingStub(channel).Exchange(request, timeout=2).credential == service.token
+            )

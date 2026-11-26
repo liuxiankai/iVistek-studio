@@ -96,3 +96,72 @@ test('diagnostics recover from initial fetch failure without claiming a connecti
   await expect(dialog).toContainText('工位在线')
   await expect(dialog.locator('.diagnostic-card').first()).toContainText('1 个')
 })
+
+test('persistent commissioning routes saved plans, shows received messages and disconnects without stopping', async ({ page }) => {
+  const snapshot: DiagnosticSnapshot = structuredClone(initial)
+  snapshot.diagnostic_protocol = 2
+  snapshot.live = { state: 'disconnected' }
+  snapshot.applications[0].plans = [
+    { id: 'one', name: '外观方案', inspection_item: 'appearance', match: { variant: 'A' }, model_name: '外观模型', source_name: '工位相机' },
+    { id: 'two', name: '包装方案', inspection_item: 'package', match: {}, model_name: '包装模型', source_name: '包装相机' },
+  ]
+  const actions: string[] = [], commands: { connection_id: string; command: FieldCommand }[] = []
+  await page.route('**/api/stations**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/diagnostics/connection')) {
+      const body = route.request().postDataJSON()
+      actions.push(body.action)
+      snapshot.live = { ...snapshot.live, connection_id: body.connection_id, transport: body.transport,
+        state: body.action === 'disconnect' ? 'disconnected' : 'connected', fresh: body.action !== 'disconnect',
+        reported_at: Date.now() / 1000 }
+      return route.fulfill({ json: snapshot.live })
+    }
+    if (path.endsWith('/diagnostics')) {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON()
+        commands.push(body)
+        const job: DiagnosticJob = { id: body.request_id, state: 'succeeded', transport: body.transport,
+          command: body.command, reply: { type: 'snapshot', state: 'loading', request_id: body.command.request_id },
+          error: '', elapsed_ms: 12, created_at: Date.now() / 1000, expires_at: Date.now() / 1000 + 20 }
+        snapshot.jobs.unshift(job)
+        return route.fulfill({ status: 202, json: job })
+      }
+      return route.fulfill({ json: snapshot })
+    }
+    return route.fulfill({ json: { items: [station], total: 1 } })
+  })
+  await page.goto('/stations')
+  await page.getByRole('button', { name: '联调与诊断', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '现场联调与诊断' })
+  await expect(dialog).toContainText('外观模型')
+  await dialog.getByRole('button', { name: '新建检测请求' }).click()
+  await dialog.getByLabel('联调产品编号').fill('SN-01')
+  await expect(dialog.getByRole('button', { name: '发送启动' })).toBeDisabled()
+  await dialog.getByRole('button', { name: '建立联调连接' }).click()
+  await expect(dialog).toContainText('模拟连接已建立')
+  await dialog.getByRole('button', { name: '发送启动' }).click()
+  await expect.poll(() => commands.length).toBe(1)
+  expect(commands[0].command.inspection_item).toBe('appearance')
+  expect(commands[0].command.attributes).toEqual({ variant: 'A' })
+  expect(commands[0].connection_id).toBe(snapshot.live?.connection_id)
+  const requestId = commands[0].command.request_id.replaceAll('-', '')
+  snapshot.live = { ...snapshot.live!, request_id: requestId, received: 3, sent: 1, last_received_at: Date.now() / 1000,
+    reply: { type: 'snapshot', request_id: requestId, product_id: 'SN-01', plan_name: '外观方案', state: 'running', valid: false },
+    events: [1, 2, 3].map(sequence => ({ sequence, at: Date.now() / 1000, direction: 'received', kind: 'snapshot', request_id: requestId, payload: JSON.stringify({ sequence }), truncated: false })) }
+  const feedback = dialog.getByLabel('联调连接实际反馈')
+  await expect(feedback).toContainText('SN-01')
+  await expect(feedback.getByLabel('连续收发记录').locator('details')).toHaveCount(3)
+  await feedback.getByRole('button', { name: '暂停自动滚动' }).click()
+  snapshot.live.events!.push({ sequence: 4, at: Date.now() / 1000, direction: 'received', kind: 'snapshot', request_id: requestId, payload: '{}', truncated: false })
+  await expect(feedback.getByLabel('连续收发记录').locator('details')).toHaveCount(4)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.screenshot({ path: 'var/verification/station-live-diagnostics.png', fullPage: true })
+  await dialog.getByRole('button', { name: '断开联调连接' }).click()
+  await expect(dialog).toContainText('模拟连接未建立')
+  await expect(dialog.getByRole('button', { name: '停止原请求' })).toBeDisabled()
+  expect(commands.map(item => item.command.type)).toEqual(['start'])
+  expect(actions).toContain('disconnect')
+  await dialog.getByRole('button', { name: '建立联调连接' }).click()
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect.poll(() => actions.filter(action => action === 'disconnect').length).toBe(2)
+})

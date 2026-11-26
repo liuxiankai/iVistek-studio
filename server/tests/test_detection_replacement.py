@@ -51,7 +51,10 @@ def test_replacement_at_capacity_keeps_other_stations_and_cannot_expand_capacity
                     "name": identity.station_id,
                     "sources": [
                         SourceInput(
-                            id=values.source_id, name="camera", kind="file", address="C:/video.mp4"
+                            id=values.plans[0].source_id,
+                            name="camera",
+                            kind="file",
+                            address="C:/video.mp4",
                         )
                     ],
                 }
@@ -145,8 +148,14 @@ def test_replaces_running_session_discards_old_frames_and_finishes_before_new_pl
         ended["end_reason"] == "replaced"
         and ended["replaced_by_session_id"] == second["session_id"]
     )
-    assert ended["terminal"] and not ended["valid"] and ended["result"] is None
-    assert repository.get_session(row["id"])["last_result"] == previous
+    assert ended["terminal"] and ended["valid"] and not ended["image_valid"]
+    assert ended["judgment"] == {"version": 1, "scope": "final", "outcome": "pass"}
+    assert ended["result"]["scene"]["counts"] == previous["scene"]["counts"]
+    saved = repository.get_session(row["id"])["last_result"]
+    assert saved["judgment"] == ended["judgment"]
+    assert saved["scene"]["counts"] == previous["scene"]["counts"]
+    assert saved["scene"]["details"] == previous["scene"]["details"]
+    assert saved["result_basis"] == "session_end" and saved["detections"] == []
     assert not publish(live, row, 2) and runtime.latest(row["id"]) is None
     assert not stations.heartbeat(heartbeat).detection_captures
     current = row_for(repository, second["session_id"])
@@ -203,7 +212,7 @@ def test_invalid_new_request_leaves_current_session_untouched(field, live, inval
     elif invalid == "category":
         config["plans"][0]["categories"][0]["name"] = "wrong"
     elif invalid == "source":
-        config["source_id"] = uuid4().hex
+        config["plans"][0]["source_id"] = uuid4().hex
     elif invalid == "identity":
         request.identity.boot_id = uuid4().hex
     elif invalid == "diagnostic":

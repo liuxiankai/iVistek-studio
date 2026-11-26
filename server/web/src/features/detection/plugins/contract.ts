@@ -20,6 +20,7 @@ export interface SceneUI {
   configurationTitle: string
   configurationComponent?: Component
   resultComponent?: Component
+  renderWithoutResult?: boolean
   defaults(): SceneConfig
   readConfig(value: SceneConfig): SceneConfig | null
   validate(value: SceneConfig, context: EditorContext): string

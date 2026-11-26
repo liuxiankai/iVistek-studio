@@ -12,7 +12,7 @@ const candidates = [
 const suggestions = { image_id: imageId, model_id: modelId, revision: 1, width: 800, height: 500, candidates, skipped: 1, limit_reached: false, untrained_category_ids: [] }
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#e4e8ed"/><rect x="80" y="100" width="200" height="200" rx="12" fill="#9ba7b4"/><rect x="400" y="100" width="200" height="200" rx="12" fill="#9ba7b4"/><rect x="640" y="100" width="120" height="200" rx="12" fill="#9ba7b4"/></svg>'
 
-async function setup(page: Page, options: { noModels?: boolean; archived?: boolean; empty?: boolean; suggest?: (route: Route) => Promise<void> } = {}) {
+async function setup(page: Page, options: { noModels?: boolean; archived?: boolean; empty?: boolean; modelSize?: number; expectedSize?: number; suggest?: (route: Route) => Promise<void> } = {}) {
   const state = {
     document: { task: 'detect', revision: 1, state: options.empty ? 'unannotated' : 'completed', objects: options.empty ? [] : [manual], updated_at: timestamp } as AnnotationDocument,
     writes: [] as SaveInput[],
@@ -25,9 +25,9 @@ async function setup(page: Page, options: { noModels?: boolean; archived?: boole
     if (path.endsWith('/categories')) return route.fulfill({ json: [{ id: categoryId, project_id: projectId, name: 'part', description: '零件', color: '#3468db', created_at: timestamp }] })
     if (path.endsWith('/quality')) return route.fulfill({ json: { total: 2, states: { completed: 1, draft: 0, empty: 0, unannotated: 1 }, categories: [], tiny_images: 0 } })
     if (path.endsWith('/original') || path.endsWith('/thumbnail')) return route.fulfill({ body: svg, contentType: 'image/svg+xml' })
-    if (path.endsWith('/models')) return route.fulfill({ json: { items: options.noModels ? [] : [{ id: modelId, project_id: projectId, name: '零件模型 V1', created_at: timestamp }], total: options.noModels ? 0 : 1, page: 1, page_size: 20 } })
+    if (path.endsWith('/models')) return route.fulfill({ json: { items: options.noModels ? [] : [{ id: modelId, project_id: projectId, name: '零件模型 V1', created_at: timestamp, image_size: options.modelSize }], total: options.noModels ? 0 : 1, page: 1, page_size: 20 } })
     if (path.endsWith('/suggestions')) {
-      expect(route.request().postDataJSON()).toMatchObject({ model_id: modelId, revision: 1, confidence: 0.25, image_size: 640, device: 'auto' })
+      expect(route.request().postDataJSON()).toMatchObject({ model_id: modelId, revision: 1, confidence: 0.25, image_size: options.expectedSize ?? 640, device: 'auto' })
       return options.suggest ? options.suggest(route) : route.fulfill({ json: suggestions })
     }
     if (path.endsWith('/annotation')) {
@@ -55,6 +55,19 @@ async function open(page: Page) {
   await expect(dialog.getByRole('button', { name: '生成候选框', exact: true })).toBeEnabled()
   return dialog
 }
+
+test('training size is adopted explicitly, supports a non-preset size and reaches inference without changing annotations', async ({ page }) => {
+  const state = await setup(page, { modelSize: 736, expectedSize: 736 })
+  const dialog = await open(page)
+  await expect(dialog.getByLabel('辅助标注输入尺寸', { exact: true })).toContainText('640')
+  await expect(dialog).toContainText('训练输入尺寸为 736')
+  await dialog.getByRole('button', { name: '使用训练尺寸' }).click()
+  await expect(dialog.getByLabel('辅助标注输入尺寸', { exact: true })).toContainText('736')
+  await dialog.getByRole('button', { name: '生成候选框', exact: true }).click()
+  await expect(dialog.locator('[data-box-id]')).toHaveCount(3)
+  expect(state.writes).toEqual([])
+  expect(state.errors).toEqual([])
+})
 
 test('preview is read-only; selected adoption preserves manual boxes, saves draft, supports undo and editing', async ({ page }) => {
   const state = await setup(page)

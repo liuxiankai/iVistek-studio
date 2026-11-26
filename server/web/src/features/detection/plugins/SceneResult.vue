@@ -46,8 +46,9 @@ const hint = computed(
     </NAlert>
     <component
       :is="entry.resultComponent"
-      v-else-if="entry?.resultComponent && result?.scene"
-      :scene="result.scene"
+      v-else-if="entry?.resultComponent && (result?.scene || entry.renderWithoutResult)"
+      :scene="result?.scene"
+      :categories="session.context.categories"
       :completed="session.state === 'completed'"
       :historical="historical"
     />

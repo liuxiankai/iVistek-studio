@@ -84,6 +84,6 @@ watch(
   justify-self: start;
 }
 small {
-  color: #b45c3a;
+  color: var(--warning);
 }
 </style>

@@ -163,12 +163,12 @@ function changePage(value: number) {
   width: 64px;
   height: 48px;
   object-fit: contain;
-  background: #eef1f5;
+  background: var(--surface-variant);
   border-radius: 4px;
 }
 td small {
   display: block;
-  color: #7a8494;
+  color: var(--muted);
   margin-top: 4px;
 }
 </style>

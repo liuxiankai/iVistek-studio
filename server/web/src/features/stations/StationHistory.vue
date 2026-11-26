@@ -52,8 +52,11 @@ onUnmounted(() => controller?.abort())
           <p>{{ item.enabled ? '工位启用' : '工位停用' }} · {{ item.sources.length }} 个视频源</p>
           <ul>
             <li v-for="source in item.sources" :key="source.id">
-              {{ source.name }} · {{ source.kind === 'file' ? '视频文件' : 'RTSP' }} ·
-              {{ source.enabled ? '启用' : '停用' }}<small>{{ source.address }}</small>
+              {{ source.name }} ·
+              {{
+                source.kind === 'image' ? '图片文件' : source.kind === 'file' ? '视频文件' : 'RTSP'
+              }}
+              · {{ source.enabled ? '启用' : '停用' }}<small>{{ source.address }}</small>
             </li>
           </ul>
         </article>
@@ -75,7 +78,7 @@ onUnmounted(() => controller?.abort())
   overflow: auto;
 }
 article {
-  border-bottom: 1px solid #e5eaf0;
+  border-bottom: 1px solid var(--border);
   padding: 12px 0;
 }
 header {
@@ -85,7 +88,7 @@ header {
 header span,
 p,
 small {
-  color: #758195;
+  color: var(--muted);
   font-size: 12px;
 }
 small {

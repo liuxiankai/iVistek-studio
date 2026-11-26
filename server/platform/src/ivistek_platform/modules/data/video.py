@@ -4,6 +4,7 @@ import hashlib
 import math
 import sqlite3
 import threading
+from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
 from uuid import NAMESPACE_URL, uuid5
@@ -116,13 +117,14 @@ class VideoImports:
         if source_digest.hexdigest() != video["sha256"]:
             raise ValueError("视频内容校验失败，请重新导入")
         # Restrict formats and protocols: importing a local file must never open URLs or playlists.
-        with av.open(
-            str(self.source(batch_id)),
-            options={
-                "protocol_whitelist": "file",
-                "format_whitelist": "mov,matroska,webm,avi",
-            },
-        ) as container:
+        open_options = {
+            "protocol_whitelist": "file",
+            "format_whitelist": "mov,matroska,webm,avi",
+        }
+        with ExitStack() as stack:
+            container = stack.enter_context(
+                av.open(str(self.source(batch_id)), options=open_options)
+            )
             if not container.streams.video:
                 raise ValueError("文件中没有可解码的视频画面")
             stream = container.streams.video[0]
@@ -163,6 +165,25 @@ class VideoImports:
                     (batch_id,),
                 ).fetchone()[0]
             origin = float((stream.start_time or 0) * stream.time_base) if stream.time_base else 0.0
+            if start > 0 and stream.time_base:
+                try:
+                    # Decode from the preceding keyframe; keep exact timestamp filtering
+                    # below so frame identities and restart/dedup behaviour stay stable.
+                    container.seek(
+                        math.floor((start + origin) / stream.time_base),
+                        stream=stream,
+                        backward=True,
+                        any_frame=False,
+                    )
+                except av.FFmpegError:
+                    # Some accepted files have no usable seek index. Reopen cleanly
+                    # and retain sequential extraction rather than rejecting them.
+                    container.close()
+                    container = stack.enter_context(
+                        av.open(str(self.source(batch_id)), options=open_options)
+                    )
+                    stream = container.streams.video[0]
+                    stream.codec_context.thread_count = 2
             sample = 0
             next_time = start
             last_position = -1.0

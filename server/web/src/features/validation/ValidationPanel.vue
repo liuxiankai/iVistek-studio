@@ -532,17 +532,17 @@ onUnmounted(() => {
   display: flex;
   gap: 22px;
   margin: 8px 0 22px;
-  border-bottom: 1px solid #e6eaf0;
+  border-bottom: 1px solid var(--border);
 }
 .validation-sections a {
   padding: 10px 2px;
-  color: #697487;
+  color: var(--muted);
   text-decoration: none;
   border-bottom: 2px solid transparent;
 }
 .validation-sections a.active {
-  color: #3468db;
-  border-bottom-color: #3468db;
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 .review-toolbar {
   display: flex;
@@ -552,14 +552,14 @@ onUnmounted(() => {
 }
 .validation-secondary {
   display: block;
-  color: #7a8494;
+  color: var(--muted);
   margin-top: 3px;
 }
 .validation-selected td {
-  background: #f0f5ff;
+  background: var(--accent-soft);
 }
 .validation-detail {
-  border-top: 1px solid #e6eaf0;
+  border-top: 1px solid var(--border);
   margin-top: 24px;
   padding-top: 24px;
 }
@@ -570,14 +570,14 @@ onUnmounted(() => {
   margin-top: 18px;
 }
 .validation-metrics > div {
-  background: #f7f9fc;
-  border: 1px solid #e7ecf2;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px 16px;
 }
 .validation-metrics span {
   display: block;
-  color: #697487;
+  color: var(--muted);
   font-size: 12px;
 }
 .validation-metrics strong {
@@ -588,11 +588,11 @@ onUnmounted(() => {
 }
 .metric-fp strong,
 .count-fp {
-  color: #d43b48;
+  color: var(--danger);
 }
 .metric-fn strong,
 .count-fn {
-  color: #a96208;
+  color: var(--warning);
 }
 .validation-class-table {
   margin: 22px 0;
@@ -617,24 +617,24 @@ onUnmounted(() => {
 }
 .validation-card {
   padding: 0 0 12px;
-  border: 1px solid #e2e7ee;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: white;
+  background: var(--surface);
   overflow: hidden;
   text-align: left;
   cursor: pointer;
   color: inherit;
 }
 .validation-card:hover {
-  border-color: #5586e8;
-  box-shadow: 0 3px 14px #1d4f9920;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-raised);
 }
 .validation-card img {
   width: 100%;
   height: 150px;
   display: block;
   object-fit: contain;
-  background: #eef1f5;
+  background: var(--surface-variant);
 }
 .validation-card strong {
   display: block;
@@ -653,6 +653,6 @@ onUnmounted(() => {
 .validation-card small {
   display: block;
   margin: 8px 12px 0;
-  color: #a96208;
+  color: var(--warning);
 }
 </style>

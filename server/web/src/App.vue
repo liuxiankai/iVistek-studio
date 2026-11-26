@@ -10,9 +10,23 @@ import {
 } from '@lucide/vue'
 import { h } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { NConfigProvider, NMessageProvider, NMenu, zhCN, dateZhCN, type MenuOption } from 'naive-ui'
-import { themeOverrides } from './theme'
+import {
+  NConfigProvider,
+  NMessageProvider,
+  NMenu,
+  darkTheme,
+  zhCN,
+  dateZhCN,
+  type MenuOption,
+} from 'naive-ui'
+import { useAppearance } from './features/appearance/useAppearance'
+import AppearanceMenu from './features/appearance/AppearanceMenu.vue'
 import { recentProjects } from './features/projects/navigation'
+import brandLogo from './assets/brand/ivistek-logo.svg'
+import brandLogoDark from './assets/brand/ivistek-logo-dark.svg'
+import brandIcon from './assets/brand/ivistek-icon.svg'
+
+const appearance = useAppearance()
 
 const route = useRoute(),
   router = useRouter()
@@ -53,14 +67,25 @@ const systemMenu: MenuOption[] = [
 </script>
 
 <template>
-  <NConfigProvider :theme-overrides="themeOverrides" :locale="zhCN" :date-locale="dateZhCN">
+  <NConfigProvider
+    :theme="appearance.scheme.value === 'dark' ? darkTheme : null"
+    :theme-overrides="appearance.theme.value.overrides"
+    :locale="zhCN"
+    :date-locale="dateZhCN"
+  >
     <NMessageProvider placement="top-right" :max="1" :duration="2400">
       <div class="layout" :class="{ 'is-annotating': $route.path.endsWith('/annotate') }">
         <aside class="sidebar">
-          <RouterLink class="brand" to="/projects" aria-label="iVistek Studio 首页"
-            ><span class="brand-mark"><ScanLine :size="22" /></span
-            ><span>iVistek <small>Studio</small></span></RouterLink
-          >
+          <RouterLink class="brand" to="/projects" aria-label="iVistek Studio 首页">
+            <img
+              class="brand-logo"
+              :src="appearance.scheme.value === 'dark' ? brandLogoDark : brandLogo"
+              alt=""
+              width="480"
+              height="128"
+            />
+            <img class="brand-icon" :src="brandIcon" alt="" width="128" height="128" />
+          </RouterLink>
           <p class="navigation-label">工作空间</p>
           <nav aria-label="主导航">
             <NMenu
@@ -111,7 +136,9 @@ const systemMenu: MenuOption[] = [
             />
           </nav>
           <div class="sidebar-footer">
-            <span class="edition-label">开发版</span><span>iVistek Studio</span>
+            <img :src="brandIcon" alt="" width="28" height="28" />
+            <div><strong>iVistek Studio</strong><span>机器视觉工作台</span></div>
+            <span class="edition-label">开发版</span>
           </div>
         </aside>
         <div class="workspace">
@@ -123,7 +150,10 @@ const systemMenu: MenuOption[] = [
                 $route.meta.title
               }}</span>
             </div>
-            <span class="workspace-caption">机器视觉开发平台</span>
+            <div class="workspace-tools">
+              <span class="workspace-caption">iVistek <span>/</span> 机器视觉开发平台</span>
+              <AppearanceMenu :value="appearance.preference.value" @change="appearance.update" />
+            </div>
           </header>
           <main :class="{ 'is-annotation': $route.path.endsWith('/annotate') }">
             <RouterView v-slot="{ Component }"

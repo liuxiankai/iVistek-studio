@@ -1,14 +1,26 @@
 <script setup lang="ts">
-import { NButton, NAlert, useMessage } from 'naive-ui'
+import { NButton, NAlert, NInput, useMessage } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { Pencil, Archive, RotateCcw, Images, Tags, Upload, FolderOpen, Clock3 } from '@lucide/vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  Pencil,
+  Archive,
+  RotateCcw,
+  Images,
+  Tags,
+  Upload,
+  Download,
+  FolderOpen,
+  Clock3,
+  Trash2,
+} from '@lucide/vue'
 import AppDialog from '../../components/AppDialog.vue'
-import { message, request } from '../../lib/http'
+import { HttpError, message, request } from '../../lib/http'
 import { dateLabel, getProject, projectPath, type Project } from './api'
-import { rememberProject } from './navigation'
+import { rememberProject, forgetProject } from './navigation'
 import ProjectTabs from './ProjectTabs.vue'
 import ProjectForm from './ProjectForm.vue'
+import ProjectTransferDialog from './ProjectTransferDialog.vue'
 import CategoriesPanel from './CategoriesPanel.vue'
 import ImagesPanel from './ImagesPanel.vue'
 import ImportsPanel from './ImportsPanel.vue'
@@ -18,6 +30,40 @@ import TrainingPanel from '../training/TrainingPanel.vue'
 import ValidationPanel from '../validation/ValidationPanel.vue'
 
 const route = useRoute()
+const router = useRouter()
+const deleteDialog = ref(false),
+  deleteName = ref(''),
+  deleteError = ref(''),
+  deleting = ref(false)
+function openDelete() {
+  deleteName.value = ''
+  deleteError.value = ''
+  deleteDialog.value = true
+}
+async function removeProject() {
+  if (!project.value || deleting.value || deleteName.value !== project.value.name) return
+  const id = project.value.id
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await request(`${projectPath(id)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ name: deleteName.value }),
+    })
+    forgetProject(id)
+    deleteDialog.value = false
+    notices.success('项目已删除，相关文件正在后台清理')
+    await router.push('/projects')
+  } catch (cause) {
+    deleteError.value =
+      cause instanceof HttpError && cause.status === 405
+        ? '当前后端尚未加载项目删除功能，请在运行中的任务结束后重启平台服务。'
+        : message(cause)
+  } finally {
+    deleting.value = false
+  }
+}
+const exporting = ref(false)
 const notices = useMessage()
 const project = ref<Project | null>(null),
   error = ref(''),
@@ -76,7 +122,10 @@ async function archive() {
 }
 watch(
   () => route.params.projectId,
-  () => void load(),
+  () => {
+    deleteDialog.value = false
+    void load()
+  },
   { immediate: true },
 )
 </script>
@@ -103,6 +152,7 @@ watch(
         <p v-if="project.description" class="project-description-line">{{ project.description }}</p>
       </div>
       <div class="project-header-actions">
+        <NButton size="small" @click="exporting = true"><Download :size="14" />导出项目</NButton>
         <RouterLink
           v-if="project.image_count"
           v-slot="{ href, navigate }"
@@ -197,10 +247,60 @@ watch(
               }}
             </NButton>
           </section>
+          <section class="settings-card">
+            <div>
+              <h2>删除项目</h2>
+              <p>永久删除项目的图片、标注、数据集、模型和任务记录，无法恢复。</p>
+            </div>
+            <NButton type="error" secondary @click="openDelete"
+              ><Trash2 :size="15" />删除项目</NButton
+            >
+          </section>
         </div>
       </div>
     </div>
     <ProjectForm v-if="editing" :project="project" @close="editing = false" @saved="saved" />
+    <AppDialog v-if="deleteDialog" title="删除项目" :busy="deleting" @close="deleteDialog = false">
+      <div class="dialog-body">
+        <NAlert type="warning" :show-icon="false">
+          将永久删除「{{ project.name }}」及其 {{ project.image_count.toLocaleString() }} 张图片、
+          {{ project.category_count }}
+          个类别，以及标注、数据集、模型和项目任务记录。此操作无法撤销。
+        </NAlert>
+        <p>需要保留数据时，请先导出项目；模型权重需要单独下载。</p>
+        <p>
+          有未完成任务或检测方案仍引用此项目时，系统会阻止删除。训练节点的工作缓存不会随此次操作清理。
+        </p>
+        <label class="field">
+          <span>输入项目名称「{{ project.name }}」确认</span>
+          <NInput
+            v-model:value="deleteName"
+            :disabled="deleting"
+            :input-props="{ 'aria-label': '确认删除的项目名称', autocomplete: 'off' }"
+            :placeholder="project.name"
+          />
+        </label>
+        <NAlert v-if="deleteError" class="feedback" type="error" :show-icon="false" role="alert">{{
+          deleteError
+        }}</NAlert>
+      </div>
+      <footer class="dialog-footer">
+        <NButton :disabled="deleting" @click="deleteDialog = false">取消</NButton>
+        <NButton
+          type="error"
+          :loading="deleting"
+          :disabled="deleting || deleteName !== project.name"
+          @click="removeProject"
+          >永久删除</NButton
+        >
+      </footer>
+    </AppDialog>
+    <ProjectTransferDialog
+      v-if="exporting"
+      :key="project.id"
+      :project="project"
+      @close="exporting = false"
+    />
     <AppDialog
       v-if="archiveDialog"
       :title="project.archived ? '恢复项目' : '归档项目'"

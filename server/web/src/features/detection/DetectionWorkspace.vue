@@ -7,12 +7,12 @@ import PagePagination from '../../components/PagePagination.vue'
 import { message, request } from '../../lib/http'
 import type { Page } from '../projects/api'
 import ApplicationForm from './ApplicationForm.vue'
+import type { EvidencePage } from './records/api'
 import RoutePreview from './RoutePreview.vue'
 import DetectionViewer from './DetectionViewer.vue'
 import LiveVideo from '../stations/LiveVideo.vue'
 import SceneResult from './plugins/SceneResult.vue'
 import JudgmentSummary from './JudgmentSummary.vue'
-import { sceneUIRegistry } from './plugins/registry'
 import {
   activeStates,
   stateLabels,
@@ -65,17 +65,59 @@ watch(application, (value) => {
     selectedPlan.value = value?.config.plans[0]?.id ?? ''
 })
 const session = computed(() => sessions.value.find((item) => item.id === sessionId.value))
+const historicalFrame = ref<DetectionResult | null>(null)
+const historyError = ref('')
+let evidenceController: AbortController | undefined
+const imageInspection = computed(
+  () => (session.value?.context.task ?? plan.value?.task) === 'image',
+)
+const showVideo = computed(() => displayMode.value === 'video' && !imageInspection.value)
+const displayedFrame = computed(() => (viewingLive.value ? result.value : historicalFrame.value))
+async function loadCompletedFrame() {
+  evidenceController?.abort()
+  historicalFrame.value = null
+  historyError.value = ''
+  const currentSession = session.value
+  if (
+    !currentSession ||
+    currentSession.state !== 'completed' ||
+    currentSession.context.task !== 'image'
+  )
+    return
+  const current = (evidenceController = new AbortController())
+  try {
+    const events = await request<EvidencePage>(`/detection/records/${currentSession.id}/evidence`, {
+      signal: current.signal,
+    })
+    const event = events.items.find(
+      (item) => item.sequence === currentSession.last_result.sequence && item.has_image,
+    )
+    if (!event || current.signal.aborted) return
+    const evidence = await request<{ result: DetectionResult }>(
+      `/detection/records/${currentSession.id}/evidence/${event.id}`,
+      { signal: current.signal },
+    )
+    if (current.signal.aborted || session.value?.id !== currentSession.id) return
+    const value = evidence.result
+    if (
+      value.session_id !== currentSession.id ||
+      value.sequence !== currentSession.last_result.sequence ||
+      value.station_revision !== currentSession.station_revision ||
+      value.source_id !== currentSession.source_id ||
+      value.app_revision !== currentSession.app_revision
+    )
+      throw new Error('保存画面与当前会话不匹配。')
+    historicalFrame.value = value
+  } catch (cause) {
+    if (!current.signal.aborted) historyError.value = message(cause)
+  }
+}
 const running = ref<Session>()
 const sessionFresh = ref(false)
 const viewingLive = computed(() => !!session.value && activeStates.has(session.value.state))
 const categories = computed(() => session.value?.context.categories ?? plan.value?.categories ?? [])
 const sceneResult = computed(() =>
   viewingLive.value ? result.value : (session.value?.last_result ?? null),
-)
-const sceneNote = computed(
-  () =>
-    sceneUIRegistry.get(session.value?.context.plugin_id ?? plan.value?.plugin_id ?? '')?.note ??
-    '',
 )
 let listController: AbortController | undefined,
   sessionController: AbortController | undefined,
@@ -176,7 +218,7 @@ async function loadFrame(run: number) {
   const requestedAt = performance.now()
   try {
     const value = await request<DetectionResult | null>(
-      `/detection/sessions/${sessionId.value}/latest?image=${displayMode.value === 'result'}`,
+      `/detection/sessions/${sessionId.value}/latest?image=${!showVideo.value}`,
       { signal: current.signal, timeoutMs: 4000, cache: 'no-store' },
     )
     if (run !== generation || current.signal.aborted) return
@@ -253,6 +295,9 @@ async function start() {
   if (!application.value || !plan.value || busy.value) return
   busy.value = true
   error.value = ''
+  evidenceController?.abort()
+  historicalFrame.value = null
+  historyError.value = ''
   const id = application.value.id,
     revision = application.value.revision
   const selection = { plan_id: plan.value.id, product_id: productId.value.trim() }
@@ -332,12 +377,17 @@ watch(selected, () => {
 })
 watch(sessionPage, () => void loadSessions())
 watch([sessionId, viewingLive, displayMode], resetFrames)
+watch(
+  () => `${session.value?.id}:${session.value?.state}:${session.value?.last_result.sequence}`,
+  () => void loadCompletedFrame(),
+)
 onUnmounted(() => {
   disposed = true
   generation++
   listController?.abort()
   sessionController?.abort()
   frameController?.abort()
+  evidenceController?.abort()
   clearTimeout(sessionTimer)
   clearTimeout(frameTimer)
   clearTimeout(expiryTimer)
@@ -348,7 +398,7 @@ onUnmounted(() => {
   <header class="page-header">
     <div>
       <h1>检测应用</h1>
-      <p>将训练模型连接到工位视频，查看识别结果与场景判定。</p>
+      <p>配置工位图像来源与检测方案，查看检测画面和判定结果。</p>
     </div>
     <div class="heading-actions">
       <NButton :disabled="busy" @click="load"><RefreshCw :size="16" />刷新</NButton
@@ -364,119 +414,114 @@ onUnmounted(() => {
   <div v-else-if="!apps.length && !error" class="empty-state">
     <ScanLine :size="40" :stroke-width="1.3" />
     <h2>从模型到现场检测</h2>
-    <p>先完成模型训练和工位视频配置，再创建检测应用。</p>
+    <p>先配置工位图像来源，再创建检测应用；模型检测场景还需选择已训练的模型。</p>
     <NButton type="primary" @click="creating = true">创建第一个应用</NButton>
   </div>
+
   <div v-else-if="apps.length" class="detection-layout">
-    <aside class="application-list">
-      <div class="list-caption">
-        检测应用 <span>{{ total }}</span>
-      </div>
-      <button
-        v-for="item in apps"
-        :key="item.id"
-        :class="{ selected: item.id === selected }"
-        :disabled="busy"
-        @click="selected = item.id"
-      >
-        <ScanLine :size="18" />
-        <div>
-          <strong>{{ item.name }}</strong
-          ><small>{{ item.config.project_name }}</small>
-        </div></button
-      ><PagePagination
-        :page="page"
-        :page-size="20"
-        :total="total"
-        :busy="busy || loading"
-        @change="page = $event"
-      />
-    </aside>
     <section v-if="application" class="application-detail">
-      <div class="application-heading">
-        <div>
-          <h2>{{ application.name }}</h2>
-          <p>
-            {{ application.config.plans.length }} 条检测方案 · 应用版本 {{ application.revision }}
-          </p>
-          <p v-if="application.config.external_code">
-            上位机指令码：{{ application.config.external_code }}
-          </p>
+      <section class="control-panel" aria-label="检测操作">
+        <div class="application-heading">
+          <div>
+            <div class="application-picker">
+              <label>当前应用</label>
+              <NSelect
+                v-model:value="selected"
+                filterable
+                :disabled="busy || loading"
+                :options="apps.map((item) => ({ label: item.name, value: item.id }))"
+                aria-label="切换检测应用"
+              />
+              <PagePagination
+                v-if="total > 20"
+                :page="page"
+                :page-size="20"
+                :total="total"
+                :busy="busy || loading"
+                @change="page = $event"
+              />
+            </div>
+            <p>
+              {{ application.config.station_name }} · {{ application.config.plans.length }} 条方案 ·
+              v{{ application.revision }}
+            </p>
+            <p v-if="application.config.external_code">
+              上位机指令码：{{ application.config.external_code }}
+            </p>
+          </div>
+          <div class="heading-actions">
+            <NButton :disabled="busy" @click="previewing = true">验证方案匹配</NButton>
+            <NButton :disabled="busy || !!running" @click="edit"
+              ><Settings2 :size="15" />配置</NButton
+            ><NPopconfirm @positive-click="remove"
+              ><template #trigger
+                ><NButton :disabled="busy || !!running" aria-label="删除应用"
+                  ><Trash2 :size="16" /></NButton></template
+              >删除此检测应用？模型、工位视频源和历史会话仍保留。</NPopconfirm
+            >
+          </div>
         </div>
-        <div class="heading-actions">
-          <NButton :disabled="busy" @click="previewing = true">验证方案匹配</NButton>
-          <NButton :disabled="busy || !!running" @click="edit"><Settings2 :size="15" />配置</NButton
-          ><NPopconfirm @positive-click="remove"
-            ><template #trigger
-              ><NButton :disabled="busy || !!running" aria-label="删除应用"
-                ><Trash2 :size="16" /></NButton></template
-            >删除此检测应用？模型、工位视频源和历史会话仍保留。</NPopconfirm
+
+        <div class="run-controls">
+          <div class="plan-selection">
+            <div class="plan-selection-field">
+              <label>检测方案</label>
+              <NSelect
+                v-model:value="selectedPlan"
+                :disabled="busy || !!running"
+                :options="
+                  application.config.plans.map((item) => ({
+                    label: `${item.name} · ${item.inspection_item}`,
+                    value: item.id,
+                  }))
+                "
+                aria-label="启动方案"
+              />
+            </div>
+            <div class="plan-selection-field">
+              <label>产品编号 <span>手动检测可选</span></label>
+              <NInput
+                v-model:value="productId"
+                :disabled="busy || !!running"
+                :maxlength="100"
+                placeholder="产品编号（手动检测可选）"
+                :input-props="{ 'aria-label': '检测产品编号' }"
+              />
+            </div>
+          </div>
+
+          <div class="detection-toolbar">
+            <div>
+              <NTag :type="running ? 'info' : 'default'" :bordered="false">{{
+                running ? stateLabels[running.state] : '未运行'
+              }}</NTag
+              ><span
+                >最长 {{ application.config.duration_seconds }} 秒 · 采样
+                {{ application.config.capture_fps }} 帧/秒</span
+              >
+            </div>
+            <NButton v-if="running" :loading="busy" :disabled="busy" @click="stop"
+              ><Square :size="15" />停止检测</NButton
+            ><NButton v-else type="primary" :loading="busy" :disabled="busy" @click="start"
+              ><Play :size="16" />启动检测</NButton
+            >
+          </div>
+        </div>
+        <p v-if="plan && !running" class="detection-note">
+          待启动：<template v-if="plan.model_id"
+            >{{ plan.project_name }} · {{ plan.model_name }} · </template
+          >{{ plan.source_name }} ·
+          {{ plan.plugin_name }}
+          <span v-if="Object.keys(plan.match).length">
+            ·
+            {{
+              Object.entries(plan.match)
+                .map(([key, value]) => `${key}=${value}`)
+                .join('，')
+            }}</span
           >
-        </div>
-      </div>
-      <div class="application-context">
-        <div>
-          <span>当前会话 / 待启动模型</span
-          ><strong>{{ session?.context.model_name ?? plan?.model_name ?? '请选择方案' }}</strong>
-        </div>
-        <div>
-          <span>执行工位</span><strong>{{ application.config.station_name }}</strong>
-        </div>
-        <div>
-          <span>视频源</span><strong>{{ application.config.source_name }}</strong>
-        </div>
-      </div>
-      <div class="plan-selection">
-        <NSelect
-          v-model:value="selectedPlan"
-          :disabled="busy || !!running"
-          :options="
-            application.config.plans.map((item) => ({
-              label: `${item.name} · ${item.inspection_item}`,
-              value: item.id,
-            }))
-          "
-          aria-label="启动方案"
-        />
-        <NInput
-          v-model:value="productId"
-          :disabled="busy || !!running"
-          :maxlength="100"
-          placeholder="产品编号（手动检测可选）"
-          :input-props="{ 'aria-label': '检测产品编号' }"
-        />
-      </div>
-      <p v-if="plan" class="detection-note">
-        待启动：{{ plan.name }} · {{ plan.model_name }} · {{ plan.plugin_name }}
-        <span v-if="Object.keys(plan.match).length">
-          ·
-          {{
-            Object.entries(plan.match)
-              .map(([key, value]) => `${key}=${value}`)
-              .join('，')
-          }}</span
-        >
-      </p>
-      <p v-if="session" class="detection-note">
-        所选会话：{{ session.context.plan_name ?? '原单方案' }} · 产品
-        {{ session.context.product_id || session.context.external_trigger?.product_id || '未填写' }}
-      </p>
-      <div class="detection-toolbar">
-        <div>
-          <NTag :type="running ? 'info' : 'default'" :bordered="false">{{
-            running ? stateLabels[running.state] : '未运行'
-          }}</NTag
-          ><span
-            >最长 {{ application.config.duration_seconds }} 秒 · 采样
-            {{ application.config.capture_fps }} 帧/秒</span
-          >
-        </div>
-        <NButton v-if="running" :loading="busy" :disabled="busy" @click="stop"
-          ><Square :size="15" />停止检测</NButton
-        ><NButton v-else type="primary" :loading="busy" :disabled="busy" @click="start"
-          ><Play :size="16" />启动检测</NButton
-        >
-      </div>
+        </p>
+      </section>
       <NAlert v-if="running && running.id !== sessionId" type="info" :show-icon="false">
         正在查看历史会话，当前检测仍在运行。
         <NButton size="small" @click="followCurrent">查看当前检测</NButton>
@@ -487,71 +532,153 @@ onUnmounted(() => {
         :show-icon="false"
         >{{ liveError || session?.error }}</NAlert
       >
-      <JudgmentSummary
-        v-if="session"
-        :value="viewingLive ? result?.judgment : session.judgment"
-        :historical="!viewingLive"
-      />
-      <SceneResult
-        v-if="session"
-        :session="session"
-        :result="sceneResult"
-        :historical="!viewingLive"
-      />
-      <div v-if="viewingLive" class="detection-toolbar">
-        <div>
-          <NButton
-            :type="displayMode === 'video' ? 'primary' : 'default'"
-            @click="displayMode = 'video'"
-            >实时视频</NButton
+
+      <div class="monitor-layout">
+        <section class="monitor-panel" aria-label="检测画面与性能">
+          <div class="monitor-heading">
+            <h3>检测画面</h3>
+            <div v-if="viewingLive && !imageInspection" class="display-switch">
+              <div>
+                <NButton
+                  :type="displayMode === 'video' ? 'primary' : 'default'"
+                  @click="displayMode = 'video'"
+                  >实时视频</NButton
+                >
+                <NButton
+                  :type="displayMode === 'result' ? 'primary' : 'default'"
+                  @click="displayMode = 'result'"
+                  >检测结果帧</NButton
+                >
+              </div>
+            </div>
+          </div>
+          <div
+            class="monitor-stage"
+            :class="{ 'is-historical': session && !viewingLive && !imageInspection }"
           >
-          <NButton
-            :type="displayMode === 'result' ? 'primary' : 'default'"
-            @click="displayMode = 'result'"
-            >检测结果帧</NButton
+            <LiveVideo
+              v-if="viewingLive && sessionFresh && session && showVideo"
+              :key="session.id"
+              :active="viewingLive"
+              :url="`/api/stations/${encodeURIComponent(session.station_id)}/sources/${session.source_id}/preview/video`"
+              label="检测应用实时视频"
+            />
+            <DetectionViewer
+              v-else-if="viewingLive || !sceneResult?.scene || imageInspection"
+              :result="displayedFrame"
+              :categories="categories"
+              :active="viewingLive"
+              :historical="!!session && !viewingLive"
+              :error="liveError || historyError"
+              :interactive="imageInspection"
+            />
+
+            <div v-else class="historical-placeholder">
+              <ScanLine :size="32" :stroke-width="1.3" />
+              <strong>当前为历史会话</strong>
+              <span>关键画面与检测过程请查看详细记录</span>
+              <RouterLink
+                v-if="session"
+                :to="{ path: '/detection-records', query: { session: session.id } }"
+                >查看关键画面</RouterLink
+              >
+            </div>
+          </div>
+          <p v-if="viewingLive" class="display-note">
+            {{ showVideo ? '视频连续播放，检测结果独立更新' : '检查结果对应当前采集画面' }}
+          </p>
+          <p v-if="imageInspection && !viewingLive" class="display-note">
+            检测完成后保留本次画面；可滚轮放大、拖动画面查看异常位置。
+          </p>
+          <NAlert v-if="historyError" type="warning" :show-icon="false"
+            >{{ historyError }}<NButton @click="loadCompletedFrame">重新读取画面</NButton></NAlert
           >
-        </div>
-        <span>{{
-          displayMode === 'video'
-            ? '视频连续播放，检测结果独立更新'
-            : '检测框与该次推理图片对应，更新速度受检测采样和推理耗时影响'
-        }}</span>
+          <div class="detection-stats">
+            <span v-if="!imageInspection">{{
+              result ? `本帧 ${result.detections.length} 个目标` : '暂无实时结果'
+            }}</span
+            ><span v-else>{{
+              viewingLive
+                ? '正在检查图像'
+                : session?.state === 'completed'
+                  ? '检测已完成'
+                  : '等待检测'
+            }}</span
+            ><span title="包含图片解码、预处理、模型计算和结果整理，不含传输与页面显示时间"
+              >单帧处理
+              {{ displayedFrame ? `${displayedFrame.elapsed_ms.toFixed(0)} ms` : '—' }}</span
+            ><span v-if="result?.model_ms && result.model_ms > 0"
+              >模型计算 {{ result.model_ms.toFixed(0) }} ms</span
+            ><span>已处理 {{ session?.processed ?? 0 }} 帧</span
+            ><span v-if="result">帧号 {{ result.sequence }}</span>
+          </div>
+
+          <div class="application-context">
+            <div>
+              <span>{{
+                imageInspection ? '检测方式' : session ? '所选会话模型' : '待启动模型'
+              }}</span
+              ><strong>{{
+                imageInspection
+                  ? '图像检查'
+                  : (session?.context.model_name ?? plan?.model_name ?? '请选择方案')
+              }}</strong>
+            </div>
+            <div>
+              <span>执行工位</span><strong>{{ application.config.station_name }}</strong>
+            </div>
+            <div>
+              <span>图像来源</span
+              ><strong>{{
+                session?.context.source_name ?? plan?.source_name ?? '请选择方案'
+              }}</strong>
+            </div>
+          </div>
+        </section>
+        <section class="result-panel" aria-label="检测结果面板">
+          <div class="result-heading">
+            <h3>检测流程SOP</h3>
+            <NTag size="small" :bordered="false" :type="viewingLive ? 'info' : 'default'">{{
+              session ? (viewingLive ? '当前会话' : '历史会话') : '等待启动'
+            }}</NTag>
+          </div>
+          <p v-if="session" class="detection-note">
+            所选会话：{{ session.context.plan_name ?? '原单方案' }} · 产品
+            {{
+              session.context.product_id || session.context.external_trigger?.product_id || '未填写'
+            }}
+          </p>
+
+          <div class="result-content">
+            <JudgmentSummary
+              v-if="session"
+              :value="viewingLive ? result?.judgment : session.judgment"
+              :historical="!viewingLive"
+              :state="session.state"
+              :error="session.error"
+              compact-verdict
+              :result-message="sceneResult?.scene?.message"
+            />
+
+            <SceneResult
+              v-if="session"
+              :session="session"
+              :result="sceneResult"
+              :historical="!viewingLive"
+            />
+
+            <div v-if="!session" class="result-empty">
+              <ScanLine :size="28" :stroke-width="1.3" /><strong>等待检测结果</strong
+              ><span>选择方案并启动检测后，这里会显示识别目标与场景判定。</span>
+            </div>
+          </div>
+        </section>
       </div>
-      <LiveVideo
-        v-if="viewingLive && sessionFresh && session && displayMode === 'video'"
-        :key="session.id"
-        :active="viewingLive"
-        :url="`/api/stations/${encodeURIComponent(session.station_id)}/sources/${session.source_id}/preview/video`"
-        label="检测应用实时视频"
-      />
-      <DetectionViewer
-        v-else-if="viewingLive || !sceneResult?.scene"
-        :result="result"
-        :categories="categories"
-        :active="viewingLive"
-        :error="liveError"
-      />
-      <div class="detection-stats">
-        <span>{{ result ? `本帧 ${result.detections.length} 个目标` : '暂无实时结果' }}</span
-        ><span title="包含图片解码、预处理、模型计算和结果整理，不含传输与页面显示时间"
-          >单帧处理 {{ result ? `${result.elapsed_ms.toFixed(0)} ms` : '—' }}</span
-        ><span v-if="result?.model_ms && result.model_ms > 0"
-          >模型计算 {{ result.model_ms.toFixed(0) }} ms</span
-        ><span>已处理 {{ session?.processed ?? 0 }} 帧</span
-        ><span v-if="result">帧号 {{ result.sequence }}</span>
-      </div>
-      <div v-if="result" class="category-counts">
-        <span v-for="category in categories" :key="category.id"
-          ><i :style="{ background: category.color }" />{{ category.description || category.name }}
-          <strong>{{ result.scene.counts[category.id] ?? 0 }}</strong></span
-        >
-      </div>
-      <p class="detection-note">
-        {{ result?.scene.message || sceneNote }}
-        关闭页面不会停止检测，到时自动结束；需要提前结束请点击停止检测。
-      </p>
       <section class="session-history">
-        <h3>检测记录</h3>
+        <div class="history-heading">
+          <h3>最近检测记录</h3>
+          <span>切换会话查看结果与判定</span>
+        </div>
         <p v-if="session?.context.external_trigger" class="history-note">
           {{ session.context.external_trigger.origin === 'diagnostic' ? '现场联调' : '上位机触发' }}
           · 产品：{{ session.context.external_trigger.product_id }} · 指令码：{{
@@ -560,23 +687,25 @@ onUnmounted(() => {
           现场请求编号：{{ session.context.external_trigger.request_id }}
         </p>
         <p v-if="!sessions.length">尚未启动检测。</p>
-        <button
-          v-for="item in sessions"
-          :key="item.id"
-          :class="{ selected: item.id === sessionId }"
-          @click="sessionId = item.id"
-        >
-          <span>{{ new Date(item.created_at).toLocaleString() }}</span
-          ><span
-            >应用 v{{ item.app_revision }} · {{ item.context.plan_name ?? '原单方案' }} ·
-            {{ sessionLabel(item) }}</span
-          ><span
-            >{{
-              item.context.product_id || item.context.external_trigger?.product_id || '页面启动'
-            }}
-            · {{ item.processed }} 帧</span
+        <div v-else class="session-list" aria-label="最近检测会话">
+          <button
+            v-for="item in sessions"
+            :key="item.id"
+            :class="{ selected: item.id === sessionId }"
+            @click="sessionId = item.id"
           >
-        </button>
+            <span>{{ new Date(item.created_at).toLocaleString() }}</span
+            ><span
+              >应用 v{{ item.app_revision }} · {{ item.context.plan_name ?? '原单方案' }} ·
+              {{ sessionLabel(item) }}</span
+            ><span
+              >{{
+                item.context.product_id || item.context.external_trigger?.product_id || '页面启动'
+              }}
+              · {{ item.processed }} 帧</span
+            >
+          </button>
+        </div>
         <p v-if="session && !viewingLive" class="history-note">
           当前选择历史会话，此处展示末帧摘要；关键画面与中间变化请查看详细记录，不保存完整录像。{{
             session.last_result.scene?.message
@@ -588,7 +717,9 @@ onUnmounted(() => {
           >查看详细记录与关键画面</RouterLink
         >
         <p v-if="session?.replaced_by_session_id" class="history-note">
-          本次检测已被新请求接替，未作为合格完成。接替会话：{{ session.replaced_by_session_id }}。
+          本次检测已被新请求接替，检测结论请以上方最终判定为准。接替会话：{{
+            session.replaced_by_session_id
+          }}。
         </p>
         <PagePagination
           v-if="sessionTotal > 20"
@@ -613,94 +744,211 @@ onUnmounted(() => {
   />
 </template>
 <style scoped>
-.plan-selection {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.heading-actions,
-.detection-toolbar,
-.detection-toolbar > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.detection-layout {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.application-list {
-  background: white;
-  border: 1px solid #e1e7ef;
-  border-radius: 9px;
-  padding: 10px;
-}
-.list-caption {
-  display: flex;
-  justify-content: space-between;
-  padding: 8px 8px 16px;
-  color: #7b8798;
-  font-size: 12px;
-}
-.application-list > button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  width: 100%;
-  padding: 13px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-  color: #56657b;
-}
-.application-list > button.selected {
-  background: #edf4ff;
-  color: #2563eb;
-}
-.application-list strong,
-.application-list small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.application-list strong {
-  font-weight: 500;
-}
-.application-list small {
-  margin-top: 4px;
-  font-size: 11px;
-  color: #7b8798;
-}
+.detection-layout,
 .application-detail {
   display: grid;
   gap: 16px;
+  min-width: 0;
 }
-.application-heading {
+.application-picker {
   display: flex;
   align-items: center;
+  gap: 12px;
+}
+.application-picker label {
+  font-size: 12px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.application-picker > .n-select {
+  width: 320px;
+  font-weight: 600;
+}
+.application-picker :deep(.pagination) {
+  margin: 0;
+  gap: 10px;
+}
+.control-panel,
+.monitor-panel,
+.result-panel,
+.session-history {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+}
+.control-panel {
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+.application-heading,
+.heading-actions,
+.detection-toolbar,
+.detection-toolbar > div,
+.monitor-heading,
+.result-heading,
+.history-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.application-heading,
+.monitor-heading,
+.result-heading,
+.history-heading {
   justify-content: space-between;
+}
+.application-heading {
   gap: 16px;
+  flex-wrap: wrap;
+}
+.application-heading > div:first-child {
+  min-width: 0;
 }
 h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
 }
 .application-heading p {
-  margin: 5px 0 0;
-  color: #7b8798;
+  display: inline-block;
+  margin: 4px 16px 0 0;
   font-size: 12px;
+  color: var(--muted);
+}
+.run-controls {
+  display: flex;
+  align-items: end;
+  gap: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.plan-selection {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(180px, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+.plan-selection-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.plan-selection-field label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.plan-selection-field label span {
+  color: var(--subtle);
+  font-size: 11px;
+  margin-left: 6px;
+}
+.detection-toolbar {
+  gap: 18px;
+  flex-shrink: 0;
+}
+.detection-toolbar > div {
+  align-items: start;
+  flex-direction: column;
+  gap: 5px;
+}
+.detection-toolbar > div > span:last-child {
+  color: var(--muted);
+  font-size: 11px;
+}
+.monitor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 32%, 520px);
+  align-items: start;
+  gap: 16px;
+}
+.monitor-panel {
+  overflow: hidden;
+}
+.monitor-heading,
+.result-heading {
+  min-height: 62px;
+  padding: 12px 18px;
+}
+h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.display-switch > div {
+  display: flex;
+  gap: 6px;
+}
+.monitor-stage {
+  margin: 0 14px;
+  aspect-ratio: 16 / 9;
+  max-height: var(--preview-max-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--media-bg);
+  border-radius: 10px;
+}
+.monitor-stage :deep(.detection-viewer),
+.monitor-stage :deep(.preview-screen) {
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+.monitor-stage.is-historical {
+  aspect-ratio: auto;
+  min-height: 260px;
+}
+.monitor-stage.is-historical :deep(.detection-viewer) {
+  aspect-ratio: auto;
+  min-height: 260px;
+}
+.historical-placeholder,
+.result-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.historical-placeholder {
+  color: var(--media-muted);
+}
+.historical-placeholder strong {
+  color: var(--media-text);
+  font-size: 15px;
+}
+.historical-placeholder a {
+  color: var(--media-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.display-note {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 10px 18px 0;
+}
+.detection-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 14px 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .application-context {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 14px;
-  background: white;
-  border: 1px solid #e1e7ef;
-  border-radius: 8px;
-  padding: 15px 18px;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-soft);
+  padding: 14px 18px;
 }
 .application-context span,
 .application-context strong {
@@ -708,76 +956,94 @@ h2 {
 }
 .application-context span {
   font-size: 11px;
-  color: #7b8798;
-  margin-bottom: 7px;
+  color: var(--muted);
+  margin-bottom: 5px;
 }
 .application-context strong {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.detection-toolbar {
-  justify-content: space-between;
+.result-heading {
+  border-bottom: 1px solid var(--border);
 }
-.detection-toolbar span,
-.detection-stats,
+.result-panel > .detection-note {
+  padding: 12px 16px;
+  font-size: 11px;
+}
+.result-content {
+  display: grid;
+  gap: 14px;
+  max-height: clamp(600px, calc(100dvh - 550px), 1000px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 16px 16px;
+}
+.result-empty {
+  min-height: 240px;
+  color: var(--muted);
+}
+.result-empty strong {
+  color: var(--text-secondary);
+}
 .detection-note,
 .history-note {
-  color: #7b8798;
-  font-size: 12px;
-}
-.detection-stats {
-  display: flex;
-  gap: 22px;
-}
-.category-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.category-counts > span {
-  border: 1px solid #e1e7ef;
-  background: white;
-  border-radius: 5px;
-  padding: 6px 10px;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.category-counts i {
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-}
-.detection-note {
   margin: 0;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 .session-history {
-  border-top: 1px solid #e1e7ef;
-  padding-top: 12px;
+  padding: 18px 20px;
 }
-.session-history h3 {
-  font-size: 14px;
-  margin: 0 0 12px;
+.history-heading {
+  margin-bottom: 14px;
 }
-.session-history > button {
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
+.history-heading > span,
+.session-history > p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.session-list {
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 3px;
+}
+.session-list > button {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr;
+  align-items: center;
   gap: 16px;
-  padding: 10px 12px;
-  background: white;
-  border: 1px solid #e1e7ef;
-  color: #607087;
+  width: 100%;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-bottom-color: var(--border);
+  color: var(--text-secondary);
   font-size: 12px;
   cursor: pointer;
-  margin-bottom: 6px;
-  border-radius: 5px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  text-align: left;
 }
-.session-history > button.selected {
-  border-color: #9dbdef;
-  background: #f5f9ff;
+.session-list > button > span:last-child {
+  text-align: right;
+}
+.session-list > button:hover {
+  background: var(--surface-soft);
+}
+.session-list > button.selected {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.session-history > a {
+  display: inline-flex;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 10px 0 0;
 }
 </style>

@@ -243,7 +243,7 @@ onUnmounted(() => {
 .onnx-record {
   display: grid;
   gap: 10px;
-  border: 1px solid var(--border-color, #e2e6ed);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
 }

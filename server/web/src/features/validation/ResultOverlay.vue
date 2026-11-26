@@ -121,10 +121,10 @@ watch(
 </template>
 <style scoped>
 .validation-viewport {
-  height: 470px;
+  height: var(--review-canvas-height);
   overflow: hidden;
-  background: #e9edf2;
-  border: 1px solid #dce2ea;
+  background: var(--surface-variant);
+  border: 1px solid var(--border);
   border-radius: 8px;
   cursor: grab;
   touch-action: none;

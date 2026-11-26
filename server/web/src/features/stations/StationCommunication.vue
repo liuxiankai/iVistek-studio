@@ -273,7 +273,7 @@ onUnmounted(() => {
 .communication-heading p,
 .communication-hint {
   margin: 6px 0 14px;
-  color: #758195;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -289,11 +289,11 @@ onUnmounted(() => {
   gap: 8px;
 }
 .communication-guide {
-  background: #f6f8fb;
-  border: 1px solid #e3e8ef;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px 20px;
-  color: #506077;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .communication-guide ol {
@@ -304,7 +304,7 @@ onUnmounted(() => {
 .communication-guide p {
   margin-bottom: 0;
   font-size: 12px;
-  color: #758195;
+  color: var(--muted);
 }
 .n-input-number {
   width: 100%;

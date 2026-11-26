@@ -250,6 +250,7 @@ class Records:
                                 "station_id",
                                 "state",
                                 "end_reason",
+                                "error",
                                 "created_at",
                                 "ended_at",
                                 "processed",

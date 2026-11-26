@@ -117,7 +117,7 @@ onUnmounted(() => controller?.abort())
 </template>
 <style scoped>
 :global(.app-dialog.comparison-image-dialog) {
-  width: min(1520px, calc(100vw - 48px));
+  width: min(clamp(1520px, calc(100vw - 400px), 2160px), calc(100vw - 48px));
 }
 .comparison-controls {
   display: flex;

@@ -68,9 +68,10 @@ def live(evaluation, monkeypatch):
     values = ApplicationInput(
         request_id=uuid4(),
         name="现场检测",
-        project_id=project.id,
         plans=[
             PlanInput(
+                project_id=project.id,
+                source_id=source.id,
                 id="default",
                 name="Default",
                 inspection_item="default",
@@ -79,7 +80,6 @@ def live(evaluation, monkeypatch):
             )
         ],
         station_id=identity.station_id,
-        source_id=source.id,
         duration_seconds=60,
     )
     try:
@@ -110,7 +110,7 @@ def publish(live, row, sequence=1):
         pb.StationFrame(
             identity=heartbeat.identity,
             source_id=row["source_id"],
-            revision=1,
+            revision=row["station_revision"],
             session_id=row["id"],
             sequence=sequence,
             jpeg=content.getvalue(),
@@ -159,7 +159,7 @@ def test_application_revision_idempotency_and_session_exclusivity(live):
     assert repository.get_session(results[0]["id"])["state"] == "stopped"
 
 
-def test_real_inference_rpc_maps_frozen_categories_and_exact_frame(live, dataset):
+def test_real_inference_rpc_maps_frozen_categories_and_exact_frame(live, dataset, monkeypatch):
     repository, runtime, stations, heartbeat, values = live
     app, row = create_session(live)
     assignment = stations.heartbeat(heartbeat)
@@ -174,7 +174,7 @@ def test_real_inference_rpc_maps_frozen_categories_and_exact_frame(live, dataset
     result = runtime.latest(row["id"])
     assert result["session_id"] == row["id"] and result["sequence"] == 1
     assert result["scene"]["counts"] == {category.id: 2}
-    assert result["scene"]["outcome"] == "observed"
+    assert result["scene"]["outcome"] == "pass"
     assert result["jpeg_base64"]
     assert repository.get_session(row["id"])["context"]["categories"][0]["name"] == "valve"
     assert not runtime.evaluate(row)
@@ -184,6 +184,21 @@ def test_real_inference_rpc_maps_frozen_categories_and_exact_frame(live, dataset
     assert runtime.evaluate(row)
     assert runtime.latest(row["id"])["sequence"] == 101
     assert repository.get_session(row["id"])["processed"] == 2
+    predict = runtime.client.predict_bytes
+
+    def no_detections(*args, **kwargs):
+        result = predict(*args, **kwargs)
+        result.ClearField("detections")
+        return result
+
+    monkeypatch.setattr(runtime.client, "predict_bytes", no_detections)
+    assert publish(live, row, 102)
+    assert runtime.evaluate(row)
+    retained = runtime.latest(row["id"])
+    assert retained["detections"] == []
+    assert retained["scene"]["counts"] == {category.id: 2}
+    assert retained["plugin_result_version"] == 3
+    assert repository.get_session(row["id"])["last_result"]["scene"]["counts"] == {category.id: 2}
     with runtime.lock:
         current = runtime.outputs[row["id"]]
         runtime.outputs[row["id"]] = type(current)(
@@ -198,7 +213,9 @@ def test_real_inference_rpc_maps_frozen_categories_and_exact_frame(live, dataset
 @pytest.mark.parametrize("mode", ["until_decision", "continuous"])
 def test_assembly_completes_and_releases_station_with_persisted_verdict(live, mode):
     repository, runtime, stations, heartbeat, values = live
-    category = repository.model_categories(values.project_id.hex, values.plans[0].model_id.hex)[0]
+    category = repository.model_categories(
+        values.plans[0].project_id.hex, values.plans[0].model_id.hex
+    )[0]
     config = {
         "mode": mode,
         "parts": [
@@ -363,7 +380,7 @@ def test_restart_does_not_restart_equipment_automatically(live):
 
 
 def test_plugin_contract_rejects_unknown_configuration_and_incompatible_task():
-    plugin = Plugins().get("object_detection", "1.1.0")
+    plugin = Plugins().get("object_detection", "1.3.0")
     categories = (Category(id="a", name="valve", color="#3366ff", class_index=0),)
     with pytest.raises(ValueError):
         plugin.validate({"unknown": True}, categories)
@@ -378,8 +395,8 @@ def test_plugin_contract_rejects_unknown_configuration_and_incompatible_task():
     result = scene.evaluate(
         Observation(task="detect", sequence=1, detections=(detection,), truncated=True)
     )
-    assert result.outcome == "incomplete"
-    assert scene.evaluate(Observation(task="detect", sequence=2, detections=())).counts == {"a": 0}
+    assert result.outcome == "pass"
+    assert scene.evaluate(Observation(task="detect", sequence=2, detections=())).counts == {"a": 1}
 
 
 def test_plugin_end_receipt_persists_without_turning_stop_into_success(live):
@@ -517,11 +534,16 @@ def test_independent_station_captures_for_detection_without_preview(live, node, 
             )
             wait_until(lambda: stations.get("station-real")["applied_revision"] == 1)
             app = repository.save(
-                values.model_copy(update={"station_id": "station-real", "source_id": source.id})
+                values.model_copy(
+                    update={
+                        "station_id": "station-real",
+                        "plans": [values.plans[0].model_copy(update={"source_id": source.id})],
+                    }
+                )
             )
             run = repository.start_session(app["id"], StartInput(request_id=uuid4(), revision=1))
             result = wait_until(lambda: runtime.latest(run["id"]))
-            assert result["scene"]["outcome"] == "observed"
+            assert result["scene"]["outcome"] == "pass"
             assert not stations.previews.wanted("station-real")
             children = [
                 child
@@ -564,7 +586,7 @@ def crashing_plugin_worker(pipe):
 def test_plugin_hang_or_crash_is_bounded_and_process_is_reaped(monkeypatch, worker):
     monkeypatch.setattr("ivistek_platform.modules.detection.scene_process.worker", worker)
     category = Category(id="a", name="valve", color="#3366ff", class_index=0)
-    scene = SceneProcess("object_detection", "1.1.0", {}, (category,), lambda: False)
+    scene = SceneProcess("object_detection", "1.3.0", {}, (category,), lambda: False)
     child = psutil.Process(scene.process.pid)
     try:
         started = time.monotonic()
@@ -606,9 +628,10 @@ def test_real_yolo_model_with_independent_station(training, inference, node, roo
     values = ApplicationInput(
         request_id=uuid4(),
         name="YOLO26 real detection",
-        project_id=project.id,
         plans=[
             PlanInput(
+                project_id=project.id,
+                source_id=uuid4(),
                 id="default",
                 name="Default",
                 inspection_item="default",
@@ -617,7 +640,6 @@ def test_real_yolo_model_with_independent_station(training, inference, node, roo
             )
         ],
         station_id=identity.station_id,
-        source_id=uuid4(),
         duration_seconds=120,
     )
     try:

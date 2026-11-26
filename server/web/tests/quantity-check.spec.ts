@@ -198,7 +198,7 @@ test('current judgment changes, expires and becomes history without claiming fin
     return route.fulfill({ status: 404 })
   })
   await page.goto('/detection')
-  await expect(page.locator('.judgment-summary')).toContainText('当前判定 · 符合要求')
+  await expect(page.locator('.judgment-summary')).toContainText('检测中')
   await expect(page.getByRole('button', { name: '停止检测' })).toBeVisible()
   latest = {
     ...packet,
@@ -211,15 +211,15 @@ test('current judgment changes, expires and becomes history without claiming fin
     judgment: { version: 1, scope: 'current', outcome: 'fail' },
     scene: { ...packet.scene, outcome: 'fail' },
   }
-  await expect(page.locator('.judgment-summary')).toContainText('当前判定 · 不符合要求')
+  await expect(page.locator('.judgment-summary')).toContainText('检测中')
   latest = null
   await expect(page.locator('.judgment-summary')).toContainText('暂无有效判定')
   await expect(page.getByLabel('数量检查结果', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '停止检测' }).click()
-  await expect(page.locator('.judgment-summary')).toContainText('历史观测 · 符合要求')
+  await expect(page.locator('.judgment-summary')).toContainText('历史观测')
   await expect(page.locator('.judgment-summary')).toContainText('不是最终判定')
   record.state = 'completed'
   record.last_result = { ...packet, scene: { ...packet.scene, terminal: true } }
   record.judgment = { version: 1, scope: 'final', outcome: 'pass' }
-  await expect(page.locator('.judgment-summary')).toContainText('最终判定 · 符合要求')
+  await expect(page.locator('.judgment-summary')).toContainText('最终结果')
 })

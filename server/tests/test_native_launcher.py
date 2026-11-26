@@ -89,3 +89,19 @@ def test_host_rejects_missing_runtime(host_bundle):
     result = invoke(host_bundle, "--help")
     assert result.returncode != 0
     assert "Cannot load the bundled runtime" in result.stderr
+
+
+def test_product_entry_defers_first_run_configuration_to_product(host_bundle):
+    binary = host_bundle / "iVistek-server.exe"
+    (host_bundle / "platform.exe").rename(binary)
+    result = subprocess.run(
+        [str(binary)],
+        cwd=host_bundle.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert result.returncode == 23, result.stderr
+    assert json.loads(result.stdout)["argv"][1:] == ["iVistek-server"]

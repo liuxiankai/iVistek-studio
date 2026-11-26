@@ -194,6 +194,57 @@ test('missing training engine keeps submission disabled and allows recheck', asy
   await expect(dialog.getByRole('button', { name: '提交训练' })).toBeEnabled()
 })
 
+test('training identifies uncovered classes and resets acknowledgement when changing dataset', async ({
+  page,
+}) => {
+  const secondId = '44444444444444444444444444444444'
+  const report = {
+    total: 30,
+    splits: { train: 20, val: 10, test: 0 },
+    categories: [
+      { id: 'a', name: 'part_a', description: '待补充零件', train: 0, val: 3 },
+      { id: 'b', name: 'part_b', description: '稀少零件', train: 2, val: 0 },
+    ],
+  }
+  let submitted = 0
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/training/environment'))
+      return route.fulfill({ json: { installed: true, reachable: true } })
+    if (path === `/api/projects/${projectId}`) return route.fulfill({ json: project })
+    if (path.endsWith('/datasets'))
+      return route.fulfill({
+        json: {
+          items: [
+            { ...version, report },
+            { ...version, id: secondId, name: 'V2 补充样本', report },
+          ],
+          total: 2,
+          page: 1,
+          page_size: 20,
+        },
+      })
+    if (path.endsWith('/training') && route.request().method() === 'POST') submitted++
+    return route.fulfill({ json: { items: [], total: 0, page: 1, page_size: 20 } })
+  })
+  await page.goto(`/projects/${projectId}/training?dataset=${datasetId}`)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: '任务名称', exact: true }).fill('数据覆盖检查')
+  await expect(dialog).toContainText('部分类别没有训练样本')
+  await expect(dialog).toContainText('part_a · 待补充零件')
+  await expect(dialog).toContainText('part_b（2 个）')
+  await expect(dialog).toContainText('整体分数不能代表这些类别的效果')
+  const submit = dialog.getByRole('button', { name: '提交训练' })
+  await expect(submit).toBeDisabled()
+  await dialog.getByRole('checkbox', { name: '本次暂不要求识别这些类别，继续训练' }).check()
+  await expect(submit).toBeEnabled()
+  await dialog.locator('.n-select').first().click()
+  await page.getByText('V2 补充样本 · 30 张图片', { exact: true }).click()
+  await expect(submit).toBeDisabled()
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  expect(submitted).toBe(0)
+})
+
 test('live dataset to training submission and running task cancellation', async ({
   page,
   request,

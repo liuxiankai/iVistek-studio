@@ -12,9 +12,11 @@ import grpc
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from ivistek_contracts.v1.pairing_pb2_grpc import add_StationPairingServicer_to_server
 from ivistek_contracts.v1.station_pb2_grpc import add_StationGatewayServicer_to_server
 from ivistek_runtime.config import Deployment
 from ivistek_runtime.health import serve
+from ivistek_runtime.local_connection import publish
 from pydantic import BaseModel
 
 from .infrastructure.database import Database
@@ -29,8 +31,12 @@ from .modules.detection.plugins import Plugins
 from .modules.detection.repository import Repository as DetectionRepository
 from .modules.detection.routes import detection_routes
 from .modules.detection.service import Detections
+from .modules.projects.deletion import ProjectDeletion, deletion_routes
 from .modules.projects.models import BusinessError
 from .modules.projects.repository import Projects
+from .modules.projects.transfer_routes import transfer_routes
+from .modules.projects.transfers import ProjectTransfers
+from .modules.stations.pairing import Pairing, pairing_routes
 from .modules.stations.routes import station_routes
 from .modules.stations.rpc import Gateway
 from .modules.stations.service import Stations
@@ -57,8 +63,11 @@ def create_app(config: Deployment) -> FastAPI:
     projects = Projects(database)
     files = ImageFiles(root / "images")
     data = DataService(database, files)
+    transfers = ProjectTransfers(database, files, root / "project-transfers")
+    deletion = ProjectDeletion(database, root)
     datasets = Datasets(database, files)
     stations = Stations(database)
+    pairing = Pairing(config.nodes["platform"])
     training = TrainingService(
         database, datasets, TrainerClient(config.targets()["trainer"].endpoint), root / "training"
     )
@@ -84,17 +93,23 @@ def create_app(config: Deployment) -> FastAPI:
             add_StationGatewayServicer_to_server(
                 Gateway(stations, config.nodes["platform"]), server
             )
+            add_StationPairingServicer_to_server(pairing, server)
 
         with serve("platform", config.nodes["platform"], register):
             files.prepare()
             app.state.data = data
             data.start()
             try:
+                transfers.start()
+                deletion.start()
                 training.start()
                 validations.start()
                 detection.start()
-                yield
+                with publish(config.nodes["platform"]):
+                    yield
             finally:
+                await asyncio.to_thread(deletion.close)
+                await asyncio.to_thread(transfers.close)
                 await asyncio.to_thread(assistance.close)
                 await asyncio.to_thread(detection.close)
                 await asyncio.to_thread(validations.close)
@@ -103,11 +118,14 @@ def create_app(config: Deployment) -> FastAPI:
 
     app = FastAPI(title="iVistek Studio", lifespan=lifespan)
     app.include_router(routes(projects, data))
+    app.include_router(transfer_routes(transfers))
+    app.include_router(deletion_routes(deletion))
     app.include_router(dataset_routes(datasets))
     app.include_router(training_routes(training))
     app.include_router(validation_routes(validations))
     app.include_router(assistance_routes(assistance))
     app.include_router(station_routes(stations, config.nodes["platform"]))
+    app.include_router(pairing_routes(pairing))
     app.include_router(detection_routes(detection_repository, detection))
 
     @app.exception_handler(BusinessError)

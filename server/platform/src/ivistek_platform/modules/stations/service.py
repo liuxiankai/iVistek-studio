@@ -237,7 +237,7 @@ class Stations:
             raise BusinessError(409, "工位协议版本不匹配")
         try:
             if (
-                request.diagnostic_protocol not in {0, 1}
+                request.diagnostic_protocol not in {0, 1, 2}
                 or len(request.field_metrics_json.encode()) > 4096
             ):
                 raise ValueError()
@@ -412,6 +412,9 @@ class Stations:
                 if self.detection
                 else [],
                 diagnostic_task=diagnostic_task,
+                diagnostic_live_json=self.diagnostics.live.exchange(
+                    current, request.diagnostic_live_json
+                ),
             )
 
     def frame(self, request: pb.StationFrame) -> bool:

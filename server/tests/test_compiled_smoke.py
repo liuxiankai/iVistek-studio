@@ -22,7 +22,7 @@ import test_validation as fixtures
 from conftest import free_port
 from ivistek_contracts.v1 import inference_pb2 as inference_pb
 from ivistek_platform.modules.validation.client import InferenceClient
-from ivistek_runtime.config import Deployment, Endpoint, Node, Remote, Web
+from ivistek_runtime.config import Deployment, Endpoint, Node, Remote, Web, load
 from ivistek_runtime.installation.releases import write_config
 from PIL import Image
 
@@ -46,21 +46,28 @@ def executable(role):
 
 @contextmanager
 def running(binary, config, directory, token):
-    stop = directory / f"{binary.stem}.stop"
+    role = binary.stem
+    if binary.name == "launch.py":
+        nodes = load(config).nodes
+        assert len(nodes) == 1
+        role = next(iter(nodes))
+    # Every launch owns its stop signal. Reusing a previous run's signal can
+    # terminate a restart before its first HTTP request reaches the service.
+    stop = directory / f"{role}-{uuid4().hex}.stop"
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PYTHON")}
     for key in ("VIRTUAL_ENV", "IVISTEK_WEB_DIR"):
         env.pop(key, None)
     env.update(IVISTEK_RPC_TOKEN=token, IVISTEK_STOP_FILE=str(stop))
-    with (directory / f"{binary.stem}.log").open("wb") as log:
+    with (directory / f"{role}.log").open("wb") as log:
         command = (
             [
                 str(binary.parent / "runtime/python.exe"),
                 "-I",
                 "-B",
                 str(binary.parent / "launch.py"),
-                binary.stem,
+                role,
             ]
-            if binary.suffix == ".cmd"
+            if binary.suffix == ".cmd" or binary.name == "launch.py"
             else [str(binary)]
         )
         process = subprocess.Popen(
@@ -92,6 +99,7 @@ def running(binary, config, directory, token):
                     child.wait(5)
                 except psutil.NoSuchProcess:
                     pass
+            stop.unlink(missing_ok=True)
 
 
 def wait_for(action, process, timeout=45):
@@ -185,10 +193,16 @@ def test_compiled_web_plugin_discovery_station_registration_and_video(
         wait_for(lambda: client.get("/api/system").status_code == 200, platform_process)
         page = client.get("/")
         assert page.status_code == 200 and '<div id="app">' in page.text
+        for route in ("/projects", "/detection", "/detection-records", "/stations", "/system"):
+            response = client.get(route)
+            assert response.status_code == 200 and response.text == page.text, route
+        records = client.get("/api/detection/records")
+        assert records.status_code == 200 and "items" in records.json()
         plugins = client.get("/api/detection/plugins").json()
         assert {item["id"] for item in plugins} >= {
             "object_detection",
             "quantity_check",
+            "presence_check",
             "brake_valve",
         }
         assert all(item["available"] for item in client.get("/api/detection/plugins/status").json())
@@ -236,15 +250,15 @@ def test_compiled_web_plugin_discovery_station_registration_and_video(
                 json={
                     "request_id": uuid4().hex,
                     "name": "Compiled scene",
-                    "project_id": project.id,
                     "station_id": station_id,
-                    "source_id": source_id,
                     "duration_seconds": 60,
                     "plans": [
                         {
                             "id": "default",
                             "name": "Default",
                             "inspection_item": "default",
+                            "project_id": project.id,
+                            "source_id": source_id,
                             "model_id": options.model_id.hex,
                             "image_size": 64,
                         }
@@ -266,9 +280,13 @@ def test_compiled_web_plugin_discovery_station_registration_and_video(
                 return client.get(f"/api/detection/sessions/{session_id}/latest").json()
 
             latest = wait_for(observed, platform_process)
-            assert latest["scene"]["outcome"] == "observed"
+            assert latest["scene"]["outcome"] == "pass"
+            assert latest["judgment"]["scope"] == "current"
             assert sum(latest["scene"]["counts"].values()) == 2
             assert client.post(f"/api/detection/sessions/{session_id}/stop").status_code == 200
+            ended = client.get(f"/api/detection/sessions/{session_id}").json()
+            assert ended["state"] == "completed"
+            assert ended["judgment"] == {"version": 1, "scope": "final", "outcome": "pass"}
             report = wait_for(
                 lambda: client.get(f"/api/detection/sessions/{session_id}").json()["plugin_end"],
                 platform_process,

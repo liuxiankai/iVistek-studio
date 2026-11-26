@@ -46,4 +46,5 @@ build/
 *.pfx
 *.p12
 credentials.json
+*.pairing.json
 *.local.toml

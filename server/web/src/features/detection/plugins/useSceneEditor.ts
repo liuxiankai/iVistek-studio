@@ -28,7 +28,12 @@ export function useSceneEditor(
   const entry = computed(() => sceneUIRegistry.get(values.plugin_id))
   const manifest = computed(() => plugins.value.find((item) => item.id === values.plugin_id))
   const compatibility = computed(() =>
-    sceneUIRegistry.compatibility(values.plugin_id, manifest.value, 'config', 'detect'),
+    sceneUIRegistry.compatibility(
+      values.plugin_id,
+      manifest.value,
+      'config',
+      manifest.value?.tasks[0] ?? 'detect',
+    ),
   )
 
   watch(

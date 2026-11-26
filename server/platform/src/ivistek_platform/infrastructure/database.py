@@ -167,6 +167,26 @@ MIGRATIONS = (
             "CREATE INDEX model_exports_model ON model_exports(project_id,model_id,created_at DESC)",
         ),
     ),
+    (19, ("ALTER TABLE detection_apps DROP COLUMN project_id",)),
+    (
+        20,
+        (
+            "ALTER TABLE detection_sessions ADD COLUMN end_candidate_json TEXT NOT NULL DEFAULT '{}'",
+        ),
+    ),
+    (21, ("ALTER TABLE station_diagnostics ADD COLUMN connection_id TEXT NOT NULL DEFAULT ''",)),
+    (
+        22,
+        (
+            "CREATE TABLE project_transfers (id TEXT PRIMARY KEY, input_json TEXT NOT NULL, direction TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, state TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, cancel_requested INTEGER NOT NULL DEFAULT 0, sha256 TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        ),
+    ),
+    (
+        23,
+        (
+            "CREATE TABLE project_deletions (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', files_json TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        ),
+    ),
 )
 
 
@@ -219,6 +239,22 @@ def migrate_detection_plans(connection: sqlite3.Connection) -> None:
         )
 
 
+def migrate_plan_resources(connection: sqlite3.Connection) -> None:
+    """Move bindings into current plans without changing any historical snapshot."""
+    for row in connection.execute("SELECT id,config_json FROM detection_apps").fetchall():
+        config = json.loads(row["config_json"])
+        resources = {
+            key: config.pop(key)
+            for key in ("project_id", "project_name", "source_id", "source_name")
+            if key in config
+        }
+        config["plans"] = [resources | plan for plan in config["plans"]]
+        connection.execute(
+            "UPDATE detection_apps SET config_json=? WHERE id=?",
+            (json.dumps(config, ensure_ascii=False), row["id"]),
+        )
+
+
 class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -265,4 +301,6 @@ class Database:
                     migrate_category_identifiers(connection)
                 if version == 14:
                     migrate_detection_plans(connection)
+                if version == 19:
+                    migrate_plan_resources(connection)
                 connection.execute("INSERT INTO schema_migrations(version) VALUES (?)", (version,))

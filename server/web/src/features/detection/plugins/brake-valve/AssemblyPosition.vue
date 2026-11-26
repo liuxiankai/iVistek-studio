@@ -223,7 +223,7 @@ onUnmounted(() => {
 .canvas {
   position: relative;
   width: 100%;
-  background: #182230;
+  background: var(--media-bg);
   border-radius: 6px;
   overflow: hidden;
   line-height: 0;
@@ -242,14 +242,14 @@ svg {
   cursor: crosshair;
 }
 rect {
-  fill: #5c8ded12;
-  stroke: #859bbd;
+  fill: var(--selection-fill);
+  stroke: var(--border-strong);
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
 rect.selected {
-  stroke: #2563eb;
-  fill: #2563eb15;
+  stroke: var(--accent);
+  fill: var(--selection-fill);
   stroke-width: 2;
 }
 rect.drawing {
@@ -260,6 +260,6 @@ p {
   margin: 0;
   font-size: 11px;
   line-height: 1.7;
-  color: #7b8798;
+  color: var(--muted);
 }
 </style>

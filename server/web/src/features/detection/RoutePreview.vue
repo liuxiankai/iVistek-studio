@@ -64,9 +64,11 @@ onUnmounted(() => controller?.abort())
       /></NFormItem>
       <NAlert v-if="error" type="error" :show-icon="false" role="alert">{{ error }}</NAlert>
       <NAlert v-if="result" type="success" :show-icon="false"
-        >匹配方案：{{ result.plan_name }}<br />模型：{{ result.model_name }} · 场景：{{
-          result.plugin_name
-        }}<br />仅验证路由；工位连接与模型运行状态在启动时检查。</NAlert
+        >匹配方案：{{ result.plan_name }}<br />项目：{{ result.project_name || '无需项目'
+        }}<br />视频源：{{ result.source_name }}<br />检测方式：{{
+          result.model_name || '图像检查'
+        }}
+        · 场景：{{ result.plugin_name }}<br />仅验证路由；运行条件在启动时检查。</NAlert
       >
     </div>
     <footer class="dialog-footer">
@@ -79,7 +81,7 @@ onUnmounted(() => controller?.abort())
 </template>
 <style scoped>
 p {
-  color: #7b8798;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
 }

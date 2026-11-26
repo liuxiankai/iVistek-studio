@@ -3,7 +3,9 @@
 import hashlib
 import json
 import re
+import tempfile
 import threading
+import time
 from pathlib import Path, PurePosixPath
 from typing import Literal
 from zipfile import ZipFile
@@ -36,9 +38,25 @@ def digest(path: Path) -> str:
 
 
 def atomic_json(path: Path, value: object) -> None:
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-    temporary.replace(path)
+    payload = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+    ) as output:
+        temporary = Path(output.name)
+        output.write(payload.encode("utf-8"))
+    try:
+        # Windows readers/antivirus may briefly hold a handle without delete sharing.
+        # Keep the previous complete document until replacement succeeds.
+        for attempt in range(11):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 10:
+                    raise
+                time.sleep(0.05)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class Spec(BaseModel):

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { NAlert, NButton, NInput, NInputNumber, NSelect, NSwitch } from 'naive-ui'
+import { NAlert, NButton, NCheckbox, NInput, NInputNumber, NSelect, NSwitch } from 'naive-ui'
 import AppDialog from '../../components/AppDialog.vue'
 import { message, request } from '../../lib/http'
 import { projectPath, type Page } from '../projects/api'
@@ -54,6 +54,29 @@ const versionOptions = computed(() =>
     label: `${item.name} · ${item.report.total} 张图片`,
   })),
 )
+const selectedVersion = computed(() =>
+  versions.value.find((item) => item.id === form.value.dataset_id),
+)
+const missingTraining = computed(
+  () => selectedVersion.value?.report.categories?.filter((item) => item.train === 0) ?? [],
+)
+const missingValidation = computed(
+  () =>
+    selectedVersion.value?.report.categories?.filter((item) => item.train > 0 && item.val === 0) ??
+    [],
+)
+const sparseTraining = computed(
+  () =>
+    selectedVersion.value?.report.categories?.filter((item) => item.train > 0 && item.train < 20) ??
+    [],
+)
+const missingAcknowledged = ref(false)
+watch(
+  () => form.value.dataset_id,
+  () => {
+    missingAcknowledged.value = false
+  },
+)
 const sourceOptions = computed(() => [
   {
     type: 'group' as const,
@@ -89,6 +112,7 @@ const valid = computed(
   () =>
     form.value.name.trim() &&
     form.value.dataset_id &&
+    (!missingTraining.value.length || missingAcknowledged.value) &&
     form.value.image_size >= 64 &&
     form.value.image_size % 32 === 0 &&
     form.value.epochs >= 1 &&
@@ -220,6 +244,47 @@ onUnmounted(() => controller.abort())
       <NButton v-if="versionPage * 20 < versionTotal" size="tiny" @click="more('datasets')"
         >加载更多数据集版本</NButton
       >
+      <div v-if="selectedVersion" class="training-data-check">
+        <p v-if="selectedVersion.report.splits" class="muted">
+          训练 {{ selectedVersion.report.splits.train }} 张 · 验证
+          {{ selectedVersion.report.splits.val }} 张 · 测试
+          {{ selectedVersion.report.splits.test }} 张
+        </p>
+        <NAlert
+          v-if="missingTraining.length"
+          type="warning"
+          :show-icon="false"
+          title="部分类别没有训练样本"
+        >
+          <p>以下类别无法从本次数据中学习识别，增加训练轮数也不能弥补：</p>
+          <ul>
+            <li v-for="item in missingTraining" :key="item.id">
+              {{ item.name }}{{ item.description ? ` · ${item.description}` : '' }}
+            </li>
+          </ul>
+          <p>如果这些类别需要检测，请先补标或调整数据划分，再创建新版本。</p>
+          <NCheckbox v-model:checked="missingAcknowledged" :disabled="busy"
+            >本次暂不要求识别这些类别，继续训练</NCheckbox
+          >
+        </NAlert>
+        <NAlert
+          v-if="missingValidation.length || sparseTraining.length"
+          type="info"
+          :show-icon="false"
+          title="样本覆盖提醒"
+        >
+          <p v-if="sparseTraining.length">
+            训练目标少于 20 个：{{
+              sparseTraining.map((item) => `${item.name}（${item.train} 个）`).join('、')
+            }}。这是补样本提示，不是效果合格标准；优先增加不同视频或工件的样本。
+          </p>
+          <p v-if="missingValidation.length">
+            验证集未覆盖：{{
+              missingValidation.map((item) => item.name).join('、')
+            }}。整体分数不能代表这些类别的效果。
+          </p>
+        </NAlert>
+      </div>
       <label class="field"
         ><span>初始模型</span
         ><NSelect

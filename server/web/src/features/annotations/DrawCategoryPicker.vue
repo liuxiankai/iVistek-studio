@@ -152,11 +152,11 @@ onUnmounted(() => {
   max-height: calc(100vh - 16px);
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border: 1px solid #dce3ef;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 9px;
-  box-shadow: 0 8px 30px #24355026;
-  color: #26364b;
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
   font-size: 12px;
 }
 header {
@@ -164,13 +164,13 @@ header {
   justify-content: space-between;
   align-items: center;
   padding: 10px 12px;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid var(--border);
 }
 header button {
   border: 0;
   background: transparent;
   cursor: pointer;
-  color: #7d8999;
+  color: var(--muted);
   display: flex;
   padding: 4px;
 }
@@ -180,10 +180,12 @@ header button {
   gap: 6px;
   margin: 8px;
   padding: 6px;
-  border: 1px solid #dce3ef;
+  border: 1px solid var(--border);
   border-radius: 5px;
 }
 input {
+  background: transparent;
+  color: var(--text);
   border: 0;
   outline: none;
   min-width: 0;
@@ -212,10 +214,10 @@ input {
 }
 .draw-category-options button[data-highlighted='true'],
 .draw-category-options button:hover {
-  background: #eff4ff;
+  background: var(--accent-soft);
 }
 .draw-category-options button[aria-pressed='true'] {
-  color: #3468db;
+  color: var(--accent);
 }
 .draw-category-name {
   display: flex;
@@ -234,11 +236,11 @@ input {
   font-weight: 500;
 }
 .draw-category-name small {
-  color: #7d8999;
+  color: var(--muted);
 }
 kbd {
-  color: #8593a6;
-  border: 1px solid #e3e8f1;
+  color: var(--subtle);
+  border: 1px solid var(--border);
   padding: 0 4px;
   border-radius: 3px;
   font-size: 10px;
@@ -246,7 +248,7 @@ kbd {
 footer {
   padding: 8px 12px;
   font-size: 11px;
-  color: #8593a6;
-  border-top: 1px solid #edf0f5;
+  color: var(--subtle);
+  border-top: 1px solid var(--border);
 }
 </style>

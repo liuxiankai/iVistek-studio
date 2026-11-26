@@ -3,8 +3,11 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NFormItem, NInput, NInputNumber, NSelect, NButton } from 'naive-ui'
 import PagePagination from '../../components/PagePagination.vue'
 import { message, request } from '../../lib/http'
-import type { Page } from '../projects/api'
+import type { Page, Project } from '../projects/api'
+import type { VideoSource } from '../stations/api'
 import type { ModelVersion } from '../training/api'
+import ModelInputSizeHint from '../training/ModelInputSizeHint.vue'
+import { inputSizeOptions } from '../training/modelInputSize'
 import type { DetectionCategory, PlanInput, PlanConfig, Plugin } from './api'
 import AttributeFields from './AttributeFields.vue'
 import PluginBoundary from './plugins/PluginBoundary.vue'
@@ -12,9 +15,8 @@ import { useSceneEditor } from './plugins/useSceneEditor'
 import { sceneUIRegistry } from './plugins/registry'
 
 const props = defineProps<{
-  projectId: string
   stationId: string
-  sourceId: string
+  sources: VideoSource[]
   plugins: Plugin[]
   saved?: PlanConfig
   disabled: boolean
@@ -22,6 +24,20 @@ const props = defineProps<{
 }>()
 const plan = defineModel<PlanInput>({ required: true })
 const emit = defineEmits<{ valid: [value: boolean] }>()
+const projects = ref<Project[]>([])
+const projectOptions = computed(() => [
+  ...(props.saved && !projects.value.some((item) => item.id === props.saved?.project_id)
+    ? [{ label: props.saved.project_name, value: props.saved.project_id }]
+    : []),
+  ...projects.value.map((item) => ({ label: item.name, value: item.id })),
+])
+const sourceOptions = computed(() =>
+  props.sources.map((item) => ({
+    label: `${item.name}${item.enabled ? '' : '（已停用）'}`,
+    value: item.id,
+    disabled: !item.enabled,
+  })),
+)
 const categories = ref<DetectionCategory[]>([]),
   models = ref<ModelVersion[]>([]),
   total = ref(0),
@@ -32,7 +48,7 @@ const loading = ref(false),
 const context = computed(() => ({
   categories: categories.value,
   stationId: props.stationId,
-  sourceId: props.sourceId,
+  sourceId: plan.value.source_id,
 }))
 const {
   entry,
@@ -52,7 +68,22 @@ const {
   sceneUIRegistry,
   props.saved,
 )
+const needsModel = computed(() => !manifest.value?.capabilities.inputs.includes('image'))
+const modelTrainingSize = computed(
+  () => models.value.find((item) => item.id === plan.value.model_id)?.image_size,
+)
+watch(
+  needsModel,
+  (required) => {
+    if (!required) {
+      plan.value.project_id = ''
+      plan.value.model_id = ''
+    }
+  },
+  { immediate: true },
+)
 function reload() {
+  void loadProjects()
   void loadModels()
   void loadCategories()
 }
@@ -64,7 +95,9 @@ watch(
   { deep: true, immediate: true },
 )
 const options = computed(() => [
-  ...(props.saved && !models.value.some((item) => item.id === props.saved?.model_id)
+  ...(props.saved &&
+  props.saved.project_id === plan.value.project_id &&
+  !models.value.some((item) => item.id === props.saved?.model_id)
     ? [{ label: props.saved.model_name, value: props.saved.model_id }]
     : []),
   ...models.value.map((item) => ({ label: item.name, value: item.id })),
@@ -74,19 +107,34 @@ const pluginOptions = computed(() => [
     ? [{ label: `${props.saved.plugin_name}（服务端不可用）`, value: props.saved.plugin_id }]
     : []),
   ...props.plugins
-    .filter((item) => item.tasks.includes('detect'))
+    .filter((item) => item.tasks.some((task) => task === 'detect' || task === 'image'))
     .map((item) => ({ label: `${item.name} · ${item.version}`, value: item.id })),
 ])
-let modelsController: AbortController | undefined, categoriesController: AbortController | undefined
+let modelsController: AbortController | undefined,
+  categoriesController: AbortController | undefined,
+  projectsController: AbortController | undefined
+async function loadProjects(search = '') {
+  projectsController?.abort()
+  const current = (projectsController = new AbortController())
+  try {
+    const result = await request<Page<Project>>(
+      `/projects?archived=false&page=1&page_size=50&search=${encodeURIComponent(search)}`,
+      { signal: current.signal },
+    )
+    if (!current.signal.aborted) projects.value = result.items
+  } catch (cause) {
+    if (!current.signal.aborted) error.value = message(cause)
+  }
+}
 async function loadModels() {
   modelsController?.abort()
   const current = (modelsController = new AbortController())
   models.value = []
   total.value = 0
-  if (!props.projectId) return
+  if (!plan.value.project_id) return
   try {
     const response = await request<Page<ModelVersion>>(
-      `/projects/${props.projectId}/models?page=${page.value}`,
+      `/projects/${plan.value.project_id}/models?page=${page.value}`,
       { signal: current.signal },
     )
     if (!current.signal.aborted) {
@@ -103,11 +151,11 @@ async function loadCategories() {
   categories.value = []
   loading.value = false
   error.value = ''
-  if (!entry.value?.needsCategories || !props.projectId || !plan.value.model_id) return
+  if (!entry.value?.needsCategories || !plan.value.project_id || !plan.value.model_id) return
   loading.value = true
   try {
     const response = await request<DetectionCategory[]>(
-      `/detection/models/${plan.value.model_id}/categories?project_id=${encodeURIComponent(props.projectId)}`,
+      `/detection/models/${plan.value.model_id}/categories?project_id=${encodeURIComponent(plan.value.project_id)}`,
       { signal: current.signal },
     )
     if (!current.signal.aborted) categories.value = response
@@ -118,7 +166,7 @@ async function loadCategories() {
   }
 }
 watch(
-  () => props.projectId,
+  () => plan.value.project_id,
   (value, previous) => {
     if (previous && value !== previous) plan.value.model_id = ''
     page.value = 1
@@ -128,13 +176,15 @@ watch(
 )
 watch(page, () => void loadModels())
 watch(
-  [() => props.projectId, () => plan.value.model_id, () => plan.value.plugin_id],
+  [() => plan.value.project_id, () => plan.value.model_id, () => plan.value.plugin_id],
   () => void loadCategories(),
   { immediate: true },
 )
 watch(
   () =>
-    !!plan.value.model_id &&
+    (!needsModel.value || !!plan.value.project_id) &&
+    props.sources.some((source) => source.id === plan.value.source_id && source.enabled) &&
+    (!needsModel.value || !!plan.value.model_id) &&
     !!plan.value.name.trim() &&
     /^[A-Za-z0-9_.-]{1,60}$/.test(plan.value.inspection_item) &&
     attributesValid.value &&
@@ -145,12 +195,18 @@ watch(
   { immediate: true },
 )
 onUnmounted(() => {
+  projectsController?.abort()
   modelsController?.abort()
   categoriesController?.abort()
 })
+void loadProjects()
 </script>
 <template>
   <div class="plan-editor">
+    <NFormItem label="场景插件"
+      ><NSelect v-model:value="plan.plugin_id" :options="pluginOptions" aria-label="场景插件"
+    /></NFormItem>
+    <p v-if="!needsModel" class="hint">此场景直接检查采集图像，无需选择项目和模型。</p>
     <div class="columns">
       <NFormItem label="方案名称"
         ><NInput
@@ -173,12 +229,35 @@ onUnmounted(() => {
       所有条件同时相等才匹配，区分大小写。无条件表示该检测项的全部请求；同一检测项的方案不能有重叠条件。
     </p>
     <div class="columns">
-      <NFormItem label="模型版本"
+      <NFormItem v-if="needsModel" label="模型所属项目">
+        <NSelect
+          v-model:value="plan.project_id"
+          :options="projectOptions"
+          filterable
+          remote
+          :disabled="disabled"
+          placeholder="搜索此方案使用的项目"
+          aria-label="模型所属项目"
+          @search="loadProjects"
+        />
+      </NFormItem>
+      <NFormItem label="视频源">
+        <NSelect
+          v-model:value="plan.source_id"
+          :options="sourceOptions"
+          :disabled="disabled || !stationId"
+          placeholder="选择执行工位的视频源"
+          aria-label="视频源"
+        />
+      </NFormItem>
+    </div>
+    <div class="columns">
+      <NFormItem v-if="needsModel" label="模型版本"
         ><div class="field-stack">
           <NSelect
             v-model:value="plan.model_id"
             :options="options"
-            :disabled="disabled || !projectId"
+            :disabled="disabled || !plan.project_id"
             aria-label="模型版本"
             placeholder="选择训练完成的模型"
           />
@@ -191,11 +270,8 @@ onUnmounted(() => {
             @change="page = $event"
           /></div
       ></NFormItem>
-      <NFormItem label="场景插件"
-        ><NSelect v-model:value="plan.plugin_id" :options="pluginOptions" aria-label="场景插件"
-      /></NFormItem>
     </div>
-    <div class="columns three">
+    <div v-if="needsModel" class="columns three">
       <NFormItem label="置信度阈值"
         ><NInputNumber
           v-model:value="plan.confidence"
@@ -208,7 +284,7 @@ onUnmounted(() => {
       <NFormItem label="推理尺寸"
         ><NSelect
           v-model:value="plan.image_size"
-          :options="[320, 640, 960, 1280].map((value) => ({ label: String(value), value }))"
+          :options="inputSizeOptions(modelTrainingSize)"
           aria-label="推理尺寸"
       /></NFormItem>
       <NFormItem label="推理设备"
@@ -228,6 +304,13 @@ onUnmounted(() => {
     <NAlert v-if="error" type="error" :show-icon="false"
       >{{ error }} <NButton :disabled="disabled" @click="reload">重新加载</NButton></NAlert
     >
+    <ModelInputSizeHint
+      v-if="needsModel"
+      :training-size="modelTrainingSize"
+      :current-size="plan.image_size"
+      :disabled="disabled"
+      @apply="plan.image_size = $event"
+    />
     <h3>{{ entry?.configurationTitle ?? '场景规则' }}</h3>
     <NAlert v-if="pluginError" type="warning" :show-icon="false" role="alert"
       >{{ pluginError }}
@@ -271,7 +354,7 @@ onUnmounted(() => {
   grid-template-columns: 1fr 1fr 1fr;
 }
 .hint {
-  color: #7b8798;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
 }

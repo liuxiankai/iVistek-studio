@@ -226,3 +226,6 @@ footer {
 [hidden] {
   display: none !important;
 }
+.connection-options { display: flex; gap: 24px; margin-bottom: 24px; }
+.connection-options label { flex-direction: row; align-items: center; cursor: pointer; }
+.connection-options input[type="radio"] { width: 16px; height: 16px; accent-color: #2563eb; }

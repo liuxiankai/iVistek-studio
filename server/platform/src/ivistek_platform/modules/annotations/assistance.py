@@ -61,6 +61,7 @@ class Assistance:
         if not self.slot.acquire(blocking=False):
             raise BusinessError(429, "已有辅助标注正在处理，请稍后重试")
         deadline = time.monotonic() + 60
+        operation_id = uuid4().hex
 
         def cancelled() -> bool:
             return cancel.is_set() or self.stop.is_set() or time.monotonic() >= deadline
@@ -71,7 +72,7 @@ class Assistance:
 
         try:
             check()
-            with self.db.connect() as connection:
+            with self.db.connect(write=True) as connection:
                 require_project(connection, project_id, editable=True)
                 Annotations.require_image(connection, project_id, image_id)
                 image = connection.execute(
@@ -102,6 +103,10 @@ class Assistance:
                 objects = document["objects"]
                 assert isinstance(objects, list)
                 existing = [Box.model_validate(box) for box in objects]
+                connection.execute(
+                    "INSERT INTO image_references VALUES (?,'assistance',?)",
+                    (image_id, operation_id),
+                )
             path = self.files.original(image_id)
             if (
                 not path.is_file()
@@ -211,7 +216,14 @@ class Assistance:
         except (OSError, ValueError):
             raise BusinessError(409, "模型、图片或预测结果校验失败，已有标注未改变") from None
         finally:
-            self.slot.release()
+            try:
+                with self.db.connect(write=True) as connection:
+                    connection.execute(
+                        "DELETE FROM image_references WHERE owner_type='assistance' AND owner_id=?",
+                        (operation_id,),
+                    )
+            finally:
+                self.slot.release()
 
 
 def assistance_routes(service: Assistance) -> APIRouter:

@@ -5,7 +5,7 @@ const projectId = '11111111111111111111111111111111', modelId = '222222222222222
 const timestamp = '2026-11-05T01:00:00Z'
 const category = { id: categoryId, name: 'valve', description: '阀体', color: '#3468db' }
 const project = { id: projectId, name: '制动阀检测', task: 'detect', archived: false, description: '', image_count: 1000, category_count: 1, created_at: timestamp, updated_at: timestamp }
-const model = { id: modelId, name: 'V2 阀体检测', dataset_id: datasetId, project_id: projectId, sha256: 'a'.repeat(64), size_bytes: 5500000, metrics: {}, created_at: timestamp }
+const model = { id: modelId, name: 'V2 阀体检测', dataset_id: datasetId, project_id: projectId, sha256: 'a'.repeat(64), size_bytes: 5500000, metrics: {}, created_at: timestamp, image_size: 960 }
 const dataset = { id: datasetId, name: 'V2 现场数据', report: { total: 1000, splits: { train: 800, val: 200, test: 0 } } }
 const metrics = { tp: 18, fp: 2, fn: 3, precision: 0.9, recall: 18 / 21, f1: 36 / 41 }
 const record: ValidationRun = { id: runId, project_id: projectId, name: '现场数据复核', model_id: modelId, dataset_id: datasetId, state: 'succeeded', total: 200, completed: 200, cancel_requested: false, error: '', created_at: timestamp,
@@ -46,12 +46,16 @@ test('create validation, preserve retry key, filter issues and inspect overlays'
   await page.goto(`/projects/${projectId}/validation?model=${modelId}`)
   const dialog = page.getByRole('dialog', { name: '创建模型验证' })
   await expect(dialog).toContainText('本次共 200 张图片')
+  await expect(dialog.getByRole('textbox', { name: '输入尺寸', exact: true })).toHaveValue('640')
+  await dialog.getByRole('button', { name: '使用训练尺寸' }).click()
+  await expect(dialog.getByRole('textbox', { name: '输入尺寸', exact: true })).toHaveValue('960')
   await dialog.getByRole('textbox', { name: '验证名称' }).fill(record.name)
   await dialog.getByRole('button', { name: '开始验证' }).click()
   await expect(dialog.getByRole('alert')).toContainText('暂时无法连接')
   await dialog.getByRole('button', { name: '开始验证' }).click()
   await expect(dialog).toHaveCount(0)
   expect(ids[0]).toBe(ids[1])
+  expect(run!.options.image_size).toBe(960)
   await expect(page.locator('.validation-metrics')).toContainText('90.0%')
   await page.getByLabel('结果筛选', { exact: true }).click()
   await page.getByText('有漏检', { exact: true }).click()
@@ -70,7 +74,8 @@ test('create validation, preserve retry key, filter issues and inspect overlays'
   await page.keyboard.press('Escape')
   await expect(viewer).toHaveCount(0)
   await page.setViewportSize({ width: 1366, height: 900 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  // Portalled selectors reposition on the next animation frame after a resize.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: 'var/verification/validation-workspace.png', fullPage: true })
   expect(errors).toEqual([])
 })
@@ -153,6 +158,8 @@ test('compare eligible models, synchronized overlays and create under identical 
   await expect(create).toContainText('本次共 200 张图片')
   await expect(create.getByRole('textbox', { name: '置信度阈值' })).toBeDisabled()
   await expect(create.getByRole('textbox', { name: '输入尺寸' })).toBeDisabled()
+  await expect(create).toContainText('本次对比保持原验证尺寸')
+  await expect(create.getByRole('button', { name: '使用训练尺寸' })).toHaveCount(0)
   await create.getByRole('button', { name: '开始验证' }).click()
   await expect(create).toHaveCount(0)
   expect(submitted).toMatchObject({ model_id: olderModelId, dataset_id: datasetId, confidence: record.options.confidence, match_iou: record.options.match_iou, image_size: record.options.image_size, split: 'val' })

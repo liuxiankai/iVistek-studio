@@ -29,7 +29,7 @@ def video_bytes(timestamps=None):
         stream = container.add_stream("mpeg4", rate=10)
         stream.width, stream.height, stream.pix_fmt = 160, 120, "yuv420p"
         for index in range(30) if timestamps is None else timestamps:
-            with Image.new("RGB", (160, 120), (index * 7, 50, 100)) as image:
+            with Image.new("RGB", (160, 120), ((index * 7) % 256, 50, 100)) as image:
                 frame = av.VideoFrame.from_image(image)
             frame.pts = index
             frame.time_base = Fraction(1, 10)
@@ -253,6 +253,85 @@ def test_timestamp_gaps_do_not_generate_catch_up_bursts(services):
     assert data.batch(project.id, batch["id"])["state"] == "completed"
     images = data.images(project.id, "", batch["id"], 1, 48)["items"]
     assert [item["timestamp_seconds"] for item in images] == [0, 2, 2.5]
+
+
+def test_late_range_seeks_without_decoding_the_whole_prefix(services, monkeypatch):
+    from ivistek_platform.modules.data import video
+
+    _, project, data = services
+    content = video_bytes(range(240))
+    batch = data.create_batch(
+        project.id,
+        "late-seek",
+        VideoOptions(start_seconds=20.25, end_seconds=21.3, interval_seconds=0.5),
+    )
+    accept_video(data, project.id, batch["id"], content)
+    data.submit(project.id, batch["id"])
+    real_open = av.open
+    decoded = []
+
+    class CountingContainer:
+        def __init__(self, *args, **kwargs):
+            self.inner = real_open(*args, **kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.inner.close()
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+        def decode(self, stream):
+            for frame in self.inner.decode(stream):
+                decoded.append(frame.time)
+                yield frame
+
+    monkeypatch.setattr(video.av, "open", CountingContainer)
+    drain(data)
+    assert data.batch(project.id, batch["id"])["state"] == "completed"
+    frames = data.images(project.id, "", batch["id"], 1, 48)["items"]
+    assert [row["timestamp_seconds"] for row in frames] == [20.3, 20.8]
+    assert len(decoded) < 40, "The 20-second prefix should not be decoded"
+
+
+def test_unseekable_index_falls_back_to_clean_sequential_decode(services, monkeypatch):
+    from ivistek_platform.modules.data import video
+
+    _, project, data = services
+    batch = data.create_batch(
+        project.id, "no-index", VideoOptions(start_seconds=1, end_seconds=2, interval_seconds=0.5)
+    )
+    accept_video(data, project.id, batch["id"])
+    data.submit(project.id, batch["id"])
+    real_open = av.open
+    opens = []
+
+    class NoSeekContainer:
+        def __init__(self, *args, **kwargs):
+            self.inner = real_open(*args, **kwargs)
+            opens.append(kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.inner.close()
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+        def seek(self, *args, **kwargs):
+            raise av.error.InvalidDataError(1, "broken index")
+
+    monkeypatch.setattr(video.av, "open", NoSeekContainer)
+    drain(data)
+    assert data.batch(project.id, batch["id"])["state"] == "completed"
+    frames = data.images(project.id, "", batch["id"], 1, 48)["items"]
+    assert [row["timestamp_seconds"] for row in frames] == [1, 1.5]
+    assert len(opens) >= 2
+    assert opens[0]["options"] == opens[1]["options"]
 
 
 def test_output_limit_keeps_finished_frames_and_reports_failure(services, monkeypatch):

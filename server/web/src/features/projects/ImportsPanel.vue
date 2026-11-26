@@ -230,243 +230,262 @@ onUnmounted(() => {
     <NAlert v-if="loadError" class="feedback" type="error" :show-icon="false" role="alert">
       {{ loadError }} <NButton @click="refresh">重试</NButton>
     </NAlert>
-    <section v-if="!project.archived" class="import-composer" aria-label="导入数据">
-      <div class="import-method">
-        <div class="import-method-heading">
-          <h3>添加素材</h3>
-          <span>自动校验与去重</span>
-        </div>
-        <NButtonGroup aria-label="导入方式">
-          <NButton
-            :type="mode === 'images' ? 'primary' : 'default'"
-            :secondary="mode === 'images'"
-            :aria-pressed="mode === 'images'"
-            :disabled="uploading || videoBusy"
-            @click="mode = 'images'"
-            ><FileImage :size="15" />图片导入</NButton
-          >
-          <NButton
-            :type="mode === 'video' ? 'primary' : 'default'"
-            :secondary="mode === 'video'"
-            :aria-pressed="mode === 'video'"
-            :disabled="uploading || videoBusy"
-            @click="mode = 'video'"
-            ><Film :size="15" />视频抽帧</NButton
-          >
-        </NButtonGroup>
-      </div>
-      <VideoImportPanel
-        v-if="!project.archived && mode === 'video'"
-        :project-id="project.id"
-        @changed="refresh"
-        @busy="videoBusy = $event"
-        @active-batch="activeVideoId = $event"
-      />
-      <section v-if="!project.archived && mode === 'images'" class="import-box">
-        <ImportProgress
-          v-if="uploading"
-          :steps="['上传图片', '图片入库']"
-          :step="0"
-          :title="
-            phase === 'preparing'
-              ? '正在创建导入任务'
-              : phase === 'submitting'
-                ? '正在确认上传结果'
-                : '正在上传图片'
-          "
-          :percentage="
-            phase === 'uploading'
-              ? Math.floor(((sent + filePercentage / 100) / Math.max(selected.length, 1)) * 100)
-              : null
-          "
-          :detail="
-            phase === 'uploading'
-              ? `已处理 ${sent} / ${selected.length} 张 · 上传失败 ${uploadErrors.length} 张 · 当前文件 ${currentFile?.name}（${byteLabel(transferred)} / ${byteLabel(currentFile?.size ?? 0)}），请保持当前页面打开`
-              : '请保持当前页面打开，提交后可在下方查看后台处理进度。'
-          "
-        />
-        <NUpload
-          :file-list="fileList"
-          :default-upload="false"
-          :show-file-list="false"
-          multiple
-          accept="image/jpeg,image/png,image/bmp,image/webp"
-          :input-props="{ 'aria-label': '选择导入图片' }"
-          :disabled="uploading"
-          @update:file-list="choose"
-        >
-          <NUploadDragger
-            class="upload-target image-upload-target"
-            role="button"
-            :tabindex="uploading ? -1 : 0"
-            :aria-disabled="uploading"
-            aria-label="选择或拖放图片"
-            @keydown.enter.prevent="openFilePicker"
-            @keydown.space.prevent="openFilePicker"
-          >
-            <UploadCloud :size="32" :stroke-width="1.4" /><strong>{{
-              selected.length
-                ? `已选择 ${selected.length.toLocaleString()} 张图片`
-                : '拖放图片到这里，或点击选择'
-            }}</strong
-            ><span>JPEG / PNG / BMP / WebP · 单张不超过 25 MB · 每批最多 5000 张</span>
-          </NUploadDragger>
-        </NUpload>
-        <form v-if="selected.length" class="import-controls" @submit.prevent="start">
-          <div class="field-stack batch-name">
-            <label for="batch-name">批次名称</label
-            ><NInput
-              v-model:value="name"
-              :input-props="{ id: 'batch-name', 'aria-label': '批次名称' }"
-              :maxlength="100"
-              :disabled="uploading"
-            />
+    <div class="import-content" :class="{ 'is-archived': project.archived }">
+      <section v-if="!project.archived" class="import-composer" aria-label="导入数据">
+        <div class="import-method">
+          <div class="import-method-heading">
+            <h3>添加素材</h3>
+            <span>自动校验与去重</span>
           </div>
-          <span class="import-selection-size">共 {{ byteLabel(selectedSize) }}</span>
-          <NButton v-if="!uploading" attr-type="submit" type="primary" :disabled="!name.trim()">
-            <UploadCloud :size="16" />开始导入</NButton
-          ><NButton v-else attr-type="button" @click="uploadController?.abort()">
-            <X :size="16" />停止上传
-          </NButton>
-        </form>
-        <div v-if="uploadErrors.length" class="upload-errors">
-          <strong>{{ uploadErrors.length }} 个文件上传失败，可重新选择后导入</strong>
-          <ul>
-            <li v-for="(item, index) in uploadErrors.slice(0, 20)" :key="index">{{ item }}</li>
-          </ul>
-          <p v-if="uploadErrors.length > 20">仅显示前 20 条上传错误。</p>
-        </div>
-      </section>
-    </section>
-    <div class="panel-heading subheading">
-      <div>
-        <h3>
-          批次记录 <span class="batch-count">{{ batches.length }}</span>
-        </h3>
-        <p>显示最近 50 个批次，进行中的任务优先显示。上传完成后可离开页面。</p>
-      </div>
-      <NTag v-if="activeCount" type="info" :bordered="false">{{ activeCount }} 个任务进行中</NTag>
-    </div>
-    <div v-if="!loaded && !loadError" class="loading-state">正在读取记录…</div>
-    <div v-else-if="!batches.length" class="empty-state small">
-      <FileImage :size="32" />
-      <h2>暂无导入记录</h2>
-      <p>导入的图片会按批次保留来源与处理结果。</p>
-    </div>
-    <div v-else class="batch-list" aria-label="导入批次">
-      <div class="batch-columns" aria-hidden="true">
-        <span>批次 / 来源</span><span>状态</span><span>处理结果（张）</span><span>操作</span>
-      </div>
-      <section
-        v-for="batch in displayBatches"
-        :key="batch.id"
-        class="batch-card"
-        :class="{ 'batch-card-active': activeImport(batch) }"
-      >
-        <div class="batch-summary">
-          <div class="batch-title">
-            <span class="batch-source-icon" :class="{ video: batch.video }"
-              ><Film v-if="batch.video" :size="18" /><FileImage v-else :size="18"
-            /></span>
-            <div class="batch-identity">
-              <h3 :title="batch.name">{{ batch.name }}</h3>
-              <small
-                >{{ importTime(batch.created_at) }} · {{ batch.video ? '视频抽帧' : '图片导入' }} ·
-                {{ batch.video?.status === 'pending' ? '已抽取' : '共' }}
-                {{ batch.total }} 张</small
-              >
-              <p v-if="batch.video" class="video-batch-detail" :title="batch.video.filename">
-                <span class="batch-source-name">{{ batch.video.filename || '视频待上传' }}</span>
-                <span
-                  >每 {{ batch.video.interval_seconds }} 秒一张 ·
-                  {{ batch.video.start_seconds }} 秒至
-                  {{
-                    batch.video.end_seconds === null ? '视频结尾' : `${batch.video.end_seconds} 秒`
-                  }}</span
-                >
-              </p>
-            </div>
-          </div>
-          <div class="batch-status">
-            <NTag
-              size="small"
-              :bordered="false"
-              :type="
-                batch.state === 'failed'
-                  ? 'error'
-                  : batch.state === 'completed'
-                    ? batch.failed
-                      ? 'warning'
-                      : 'success'
-                    : activeImport(batch)
-                      ? 'info'
-                      : 'default'
-              "
-              >{{
-                batch.video && batch.state === 'running'
-                  ? batch.video.status === 'pending'
-                    ? '正在抽帧'
-                    : '图片入库中'
-                  : labels[batch.state]
-              }}</NTag
-            >
-          </div>
-          <div class="batch-results">
-            <span :class="{ 'batch-success': batch.succeeded }"
-              >成功 <b>{{ batch.succeeded }}</b></span
-            ><span
-              >重复 <b>{{ batch.duplicate }}</b></span
-            ><span :class="{ 'text-danger': batch.failed }"
-              >失败 <b>{{ batch.failed }}</b></span
-            >
-          </div>
-          <div class="batch-actions">
+          <NButtonGroup aria-label="导入方式">
             <NButton
-              v-if="batch.duplicate || batch.failed"
-              text
-              type="primary"
-              @click="showIssues(batch)"
+              :type="mode === 'images' ? 'primary' : 'default'"
+              :secondary="mode === 'images'"
+              :aria-pressed="mode === 'images'"
+              :disabled="uploading || videoBusy"
+              @click="mode = 'images'"
+              ><FileImage :size="15" />图片导入</NButton
             >
-              查看明细</NButton
-            ><NButton
-              v-if="
-                batch.state === 'uploading' &&
-                (batch.total || batch.video?.sha256) &&
-                !project.archived
-              "
-              :disabled="
-                handling === batch.id || activeUpload?.id === batch.id || activeVideoId === batch.id
-              "
-              @click="action(batch, 'submit')"
+            <NButton
+              :type="mode === 'video' ? 'primary' : 'default'"
+              :secondary="mode === 'video'"
+              :aria-pressed="mode === 'video'"
+              :disabled="uploading || videoBusy"
+              @click="mode = 'video'"
+              ><Film :size="15" />视频抽帧</NButton
             >
-              处理已上传文件</NButton
-            ><NButton
-              v-if="['uploading', 'queued', 'running'].includes(batch.state) && !project.archived"
-              :disabled="
-                handling === batch.id || activeUpload?.id === batch.id || activeVideoId === batch.id
-              "
-              @click="action(batch, 'cancel')"
-            >
-              取消批次
-            </NButton>
-            <RouterLink
-              v-if="batch.succeeded"
-              v-slot="{ href, navigate }"
-              custom
-              :to="{ path: `/projects/${project.id}/images`, query: { batch: batch.id } }"
-              ><NButton tag="a" text type="primary" :href="href" @click="navigate"
-                >查看图片</NButton
-              ></RouterLink
-            >
-          </div>
+          </NButtonGroup>
         </div>
-        <NAlert v-if="batch.video?.error" type="error" :show-icon="false" class="feedback"
-          >{{ batch.video.error }}。已成功入库的图片会保留，可调整参数后新建批次重试。</NAlert
-        >
-        <ImportProgress
-          v-if="activeImport(batch) && activeUpload?.id !== batch.id && activeVideoId !== batch.id"
-          v-bind="batchProgress(batch)"
+        <VideoImportPanel
+          v-if="!project.archived && mode === 'video'"
+          :project-id="project.id"
+          @changed="refresh"
+          @busy="videoBusy = $event"
+          @active-batch="activeVideoId = $event"
         />
+        <section v-if="!project.archived && mode === 'images'" class="import-box">
+          <ImportProgress
+            v-if="uploading"
+            :steps="['上传图片', '图片入库']"
+            :step="0"
+            :title="
+              phase === 'preparing'
+                ? '正在创建导入任务'
+                : phase === 'submitting'
+                  ? '正在确认上传结果'
+                  : '正在上传图片'
+            "
+            :percentage="
+              phase === 'uploading'
+                ? Math.floor(((sent + filePercentage / 100) / Math.max(selected.length, 1)) * 100)
+                : null
+            "
+            :detail="
+              phase === 'uploading'
+                ? `已处理 ${sent} / ${selected.length} 张 · 上传失败 ${uploadErrors.length} 张 · 当前文件 ${currentFile?.name}（${byteLabel(transferred)} / ${byteLabel(currentFile?.size ?? 0)}），请保持当前页面打开`
+                : '请保持当前页面打开，提交后可在下方查看后台处理进度。'
+            "
+          />
+          <NUpload
+            :file-list="fileList"
+            :default-upload="false"
+            :show-file-list="false"
+            multiple
+            accept="image/jpeg,image/png,image/bmp,image/webp"
+            :input-props="{ 'aria-label': '选择导入图片' }"
+            :disabled="uploading"
+            @update:file-list="choose"
+          >
+            <NUploadDragger
+              class="upload-target image-upload-target"
+              role="button"
+              :tabindex="uploading ? -1 : 0"
+              :aria-disabled="uploading"
+              aria-label="选择或拖放图片"
+              @keydown.enter.prevent="openFilePicker"
+              @keydown.space.prevent="openFilePicker"
+            >
+              <UploadCloud :size="32" :stroke-width="1.4" /><strong>{{
+                selected.length
+                  ? `已选择 ${selected.length.toLocaleString()} 张图片`
+                  : '拖放图片到这里，或点击选择'
+              }}</strong
+              ><span>JPEG / PNG / BMP / WebP · 单张不超过 25 MB · 每批最多 5000 张</span>
+            </NUploadDragger>
+          </NUpload>
+          <form v-if="selected.length" class="import-controls" @submit.prevent="start">
+            <div class="field-stack batch-name">
+              <label for="batch-name">批次名称</label
+              ><NInput
+                v-model:value="name"
+                :input-props="{ id: 'batch-name', 'aria-label': '批次名称' }"
+                :maxlength="100"
+                :disabled="uploading"
+              />
+            </div>
+            <span class="import-selection-size">共 {{ byteLabel(selectedSize) }}</span>
+            <NButton v-if="!uploading" attr-type="submit" type="primary" :disabled="!name.trim()">
+              <UploadCloud :size="16" />开始导入</NButton
+            ><NButton v-else attr-type="button" @click="uploadController?.abort()">
+              <X :size="16" />停止上传
+            </NButton>
+          </form>
+          <div v-if="uploadErrors.length" class="upload-errors">
+            <strong>{{ uploadErrors.length }} 个文件上传失败，可重新选择后导入</strong>
+            <ul>
+              <li v-for="(item, index) in uploadErrors.slice(0, 20)" :key="index">{{ item }}</li>
+            </ul>
+            <p v-if="uploadErrors.length > 20">仅显示前 20 条上传错误。</p>
+          </div>
+        </section>
+      </section>
+      <section class="import-records" aria-label="导入批次记录">
+        <div class="panel-heading subheading">
+          <div>
+            <h3>
+              批次记录 <span class="batch-count">{{ batches.length }}</span>
+            </h3>
+            <p>显示最近 50 个批次，进行中的任务优先显示。上传完成后可离开页面。</p>
+          </div>
+          <NTag v-if="activeCount" type="info" :bordered="false"
+            >{{ activeCount }} 个任务进行中</NTag
+          >
+        </div>
+        <div v-if="!loaded && !loadError" class="loading-state">正在读取记录…</div>
+        <div v-else-if="!batches.length" class="empty-state small">
+          <FileImage :size="32" />
+          <h2>暂无导入记录</h2>
+          <p>导入的图片会按批次保留来源与处理结果。</p>
+        </div>
+        <div v-else class="batch-list" aria-label="导入批次">
+          <div class="batch-columns" aria-hidden="true">
+            <span>批次 / 来源</span><span>状态</span><span>处理结果（张）</span><span>操作</span>
+          </div>
+          <section
+            v-for="batch in displayBatches"
+            :key="batch.id"
+            class="batch-card"
+            :class="{ 'batch-card-active': activeImport(batch) }"
+          >
+            <div class="batch-summary">
+              <div class="batch-title">
+                <span class="batch-source-icon" :class="{ video: batch.video }"
+                  ><Film v-if="batch.video" :size="18" /><FileImage v-else :size="18"
+                /></span>
+                <div class="batch-identity">
+                  <h3 :title="batch.name">{{ batch.name }}</h3>
+                  <small
+                    >{{ importTime(batch.created_at) }} ·
+                    {{ batch.video ? '视频抽帧' : '图片导入' }} ·
+                    {{ batch.video?.status === 'pending' ? '已抽取' : '共' }}
+                    {{ batch.total }} 张</small
+                  >
+                  <p v-if="batch.video" class="video-batch-detail" :title="batch.video.filename">
+                    <span class="batch-source-name">{{
+                      batch.video.filename || '视频待上传'
+                    }}</span>
+                    <span
+                      >每 {{ batch.video.interval_seconds }} 秒一张 ·
+                      {{ batch.video.start_seconds }} 秒至
+                      {{
+                        batch.video.end_seconds === null
+                          ? '视频结尾'
+                          : `${batch.video.end_seconds} 秒`
+                      }}</span
+                    >
+                  </p>
+                </div>
+              </div>
+              <div class="batch-status">
+                <NTag
+                  size="small"
+                  :bordered="false"
+                  :type="
+                    batch.state === 'failed'
+                      ? 'error'
+                      : batch.state === 'completed'
+                        ? batch.failed
+                          ? 'warning'
+                          : 'success'
+                        : activeImport(batch)
+                          ? 'info'
+                          : 'default'
+                  "
+                  >{{
+                    batch.video && batch.state === 'running'
+                      ? batch.video.status === 'pending'
+                        ? '正在抽帧'
+                        : '图片入库中'
+                      : labels[batch.state]
+                  }}</NTag
+                >
+              </div>
+              <div class="batch-results">
+                <span :class="{ 'batch-success': batch.succeeded }"
+                  >成功 <b>{{ batch.succeeded }}</b></span
+                ><span
+                  >重复 <b>{{ batch.duplicate }}</b></span
+                ><span :class="{ 'text-danger': batch.failed }"
+                  >失败 <b>{{ batch.failed }}</b></span
+                >
+              </div>
+              <div class="batch-actions">
+                <NButton
+                  v-if="batch.duplicate || batch.failed"
+                  text
+                  type="primary"
+                  @click="showIssues(batch)"
+                >
+                  查看明细</NButton
+                ><NButton
+                  v-if="
+                    batch.state === 'uploading' &&
+                    (batch.total || batch.video?.sha256) &&
+                    !project.archived
+                  "
+                  :disabled="
+                    handling === batch.id ||
+                    activeUpload?.id === batch.id ||
+                    activeVideoId === batch.id
+                  "
+                  @click="action(batch, 'submit')"
+                >
+                  处理已上传文件</NButton
+                ><NButton
+                  v-if="
+                    ['uploading', 'queued', 'running'].includes(batch.state) && !project.archived
+                  "
+                  :disabled="
+                    handling === batch.id ||
+                    activeUpload?.id === batch.id ||
+                    activeVideoId === batch.id
+                  "
+                  @click="action(batch, 'cancel')"
+                >
+                  取消批次
+                </NButton>
+                <RouterLink
+                  v-if="batch.succeeded"
+                  v-slot="{ href, navigate }"
+                  custom
+                  :to="{ path: `/projects/${project.id}/images`, query: { batch: batch.id } }"
+                  ><NButton tag="a" text type="primary" :href="href" @click="navigate"
+                    >查看图片</NButton
+                  ></RouterLink
+                >
+              </div>
+            </div>
+            <NAlert v-if="batch.video?.error" type="error" :show-icon="false" class="feedback"
+              >{{ batch.video.error }}。已成功入库的图片会保留，可调整参数后新建批次重试。</NAlert
+            >
+            <ImportProgress
+              v-if="
+                activeImport(batch) && activeUpload?.id !== batch.id && activeVideoId !== batch.id
+              "
+              v-bind="batchProgress(batch)"
+            />
+          </section>
+        </div>
       </section>
     </div>
     <AppDialog v-if="issueBatch" title="导入明细" wide @close="issueBatch = null"

@@ -220,7 +220,9 @@ def test_freshness_invalidates_previous_observation_and_keeps_product_identity(f
 def test_completed_assembly_verdict_survives_runtime_cleanup(field, live):
     gateway, _, _, app = field
     repository, runtime, _, _, values = live
-    category = repository.model_categories(values.project_id.hex, values.plans[0].model_id.hex)[0]
+    category = repository.model_categories(
+        values.plans[0].project_id.hex, values.plans[0].model_id.hex
+    )[0]
     config = {
         "parts": [
             {
@@ -432,7 +434,9 @@ def test_image_subscription_pairs_frames_heartbeats_reconnects_and_clears_on_rep
                 newer = gateway.command(command(live, uuid4(), product_id="NEXT"))
                 stopped = json.loads(twin.recv(timeout=5))
                 assert stopped["terminal"] and stopped["end_reason"] == "replaced"
-                assert not stopped["image_valid"] and stopped["result"] is None
+                assert not stopped["image_valid"] and stopped["result"]["detections"] == []
+                assert stopped["judgment"] == {"version": 1, "scope": "final", "outcome": "pass"}
+                assert "jpeg_base64" not in stopped["result"]
                 assert stopped["product_id"] == "SN001"
                 assert stopped["replaced_by_session_id"] == newer["session_id"]
     assert live[0].sessions(field[3]["id"], 1)["total"] == 2
@@ -465,7 +469,11 @@ def test_opted_image_clears_for_expiry_and_all_terminal_states(field, live, endi
     result = gateway.command(command(live, request_id, "status", include_image=True))
     assert result["image_requested"] and not result["image_valid"]
     assert result["image_remaining_ms"] == 0
-    assert not result["valid"] and result["result"] is None
+    if ending == "stopped":
+        assert result["valid"] and result["judgment"]["scope"] == "final"
+        assert "jpeg_base64" not in result["result"]
+    else:
+        assert not result["valid"] and result["result"] is None
 
 
 def test_station_image_reply_limits_identity_and_rpc_elapsed_lifetime(
@@ -721,7 +729,7 @@ def test_independent_station_applies_config_and_delivers_video_inference_to_cont
                 values.model_copy(
                     update={
                         "station_id": "station-field-real",
-                        "source_id": source.id,
+                        "plans": [values.plans[0].model_copy(update={"source_id": source.id})],
                         "external_code": "REAL",
                     }
                 )
@@ -762,7 +770,8 @@ def test_independent_station_applies_config_and_delivers_video_inference_to_cont
                     reply = json.loads(stream.readline())
                     if reply.get("terminal"):
                         break
-                assert reply["state"] == "stopped" and not reply["valid"]
+                assert reply["state"] == "completed" and reply["valid"]
+                assert reply["judgment"] == {"version": 1, "scope": "final", "outcome": "pass"}
             wait_until(lambda: not list((station_root / "capture").iterdir()))
             wait_until(lambda: all(not child.is_running() for child in children), seconds=5)
             # The same independent agent now receives a browser-issued task over
@@ -810,7 +819,9 @@ def test_independent_station_applies_config_and_delivers_video_inference_to_cont
                 ),
             )
             assert wait_until(receipt)["state"] == "succeeded"
-            assert repository.get_session(commission_session)["state"] == "stopped"
+            completed = repository.get_session(commission_session)
+            assert completed["state"] == "completed" and completed["end_reason"] == "stopped"
+            assert completed["judgment"] == {"version": 1, "scope": "final", "outcome": "pass"}
             wait_until(lambda: not list((station_root / "capture").iterdir()))
         finally:
             children.extend(psutil.Process(process.pid).children(recursive=True))

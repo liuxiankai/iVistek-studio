@@ -130,7 +130,7 @@ function add() {
 .rule-heading {
   margin: 0;
   font-size: 12px;
-  color: #748094;
+  color: var(--muted);
   line-height: 1.7;
 }
 </style>

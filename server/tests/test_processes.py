@@ -55,6 +55,8 @@ def test_server_and_station_are_independent_process_groups(root, tmp_path, monke
                 "ivistek-scene-detection",
                 "ivistek-scene-brake-valve",
                 "ivistek-scene-quantity",
+                "ivistek-scene-presence",
+                "ivistek-scene-label",
             }
         )
         assert installed == expected

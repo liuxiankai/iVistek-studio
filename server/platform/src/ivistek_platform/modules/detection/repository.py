@@ -9,13 +9,13 @@ import time
 from collections.abc import Callable
 from contextlib import nullcontext
 
-from ivistek_plugin_sdk import Category, EndContext, EndReport
+from ivistek_plugin_sdk import Category, EndContext, EndReport, EndVerdict
 
 from ...infrastructure.database import Database
 from ..projects.models import BusinessError, new_id, now
 from ..projects.repository import require_project
 from ..stations.service import ONLINE_SECONDS, Stations
-from .judgment import judgment
+from .judgment import final_result, judgment
 from .models import ACTIVE, ApplicationInput, PlanInput, PlanRoute, SelectionInput, StartInput
 from .plans import select_plan
 from .plugins import Plugins
@@ -23,10 +23,9 @@ from .records import Records
 
 
 def application(row: sqlite3.Row) -> dict[str, object]:
-    return {
-        key: row[key]
-        for key in ("id", "name", "revision", "project_id", "created_at", "updated_at")
-    } | {"config": json.loads(row["config_json"])}
+    return {key: row[key] for key in ("id", "name", "revision", "created_at", "updated_at")} | {
+        "config": json.loads(row["config_json"])
+    }
 
 
 def session(row: sqlite3.Row) -> dict[str, object]:
@@ -118,24 +117,53 @@ class Repository:
             ]
 
     def freeze_plan(
-        self, connection: sqlite3.Connection, plan: PlanInput, project_id: str, task: str
+        self, connection: sqlite3.Connection, plan: PlanInput, sources: list[dict]
     ) -> dict[str, object]:
-        model = connection.execute(
-            "SELECT * FROM model_versions WHERE id=? AND project_id=?",
-            (plan.model_id.hex, project_id),
-        ).fetchone()
-        if not model:
-            raise BusinessError(404, "模型版本不存在或不属于所选项目")
-        categories = tuple(
-            Category.model_validate_json(row[0])
-            for row in connection.execute(
-                "SELECT snapshot_json FROM dataset_categories WHERE version_id=? ORDER BY class_index",
-                (model["dataset_id"],),
+        source = next((item for item in sources if item["id"] == plan.source_id.hex), None)
+        if not source or not source["enabled"]:
+            raise BusinessError(
+                422, f"方案「{plan.name}」的视频源不存在或已停用，请选择此工位的视频源"
             )
-        )
         plugin = self.plugins.get(plan.plugin_id)
+        resources: dict[str, object] = {
+            "project_id": "",
+            "project_name": "",
+            "model_id": "",
+            "model_name": "",
+            "model_sha256": "",
+        }
+        categories: tuple[Category, ...] = ()
+        if plugin.capabilities.inputs == ("image",):
+            if plan.project_id is not None or plan.model_id is not None:
+                raise BusinessError(422, "图像检查方案不使用项目和模型，请清除模型配置")
+            task = "image"
+        else:
+            if plan.project_id is None or plan.model_id is None:
+                raise BusinessError(422, "此场景需要选择项目和模型")
+            project = require_project(connection, plan.project_id.hex, editable=True)
+            task = project["task"]
+            model = connection.execute(
+                "SELECT * FROM model_versions WHERE id=? AND project_id=?",
+                (plan.model_id.hex, plan.project_id.hex),
+            ).fetchone()
+            if not model:
+                raise BusinessError(404, "模型版本不存在或不属于所选项目")
+            categories = tuple(
+                Category.model_validate_json(row[0])
+                for row in connection.execute(
+                    "SELECT snapshot_json FROM dataset_categories WHERE version_id=? ORDER BY class_index",
+                    (model["dataset_id"],),
+                )
+            )
+            resources = {
+                "project_id": plan.project_id.hex,
+                "project_name": project["name"],
+                "model_id": plan.model_id.hex,
+                "model_name": model["name"],
+                "model_sha256": model["sha256"],
+            }
         if task not in plugin.tasks:
-            raise BusinessError(422, "场景插件不支持此模型任务")
+            raise BusinessError(422, "场景插件不支持此检测任务")
         try:
             plugin_config = plugin.validate(plan.plugin_config, categories)
             # JSON round-trip verifies the plugin did not return executable/non-finite objects.
@@ -144,17 +172,20 @@ class Repository:
                 raise ValueError("Invalid config output")
         except Exception:
             raise BusinessError(422, "场景配置校验失败，请检查规则、模型类别及插件版本") from None
-        result = plan.model_dump(mode="json") | {
-            "model_id": plan.model_id.hex,
-            "model_name": model["name"],
-            "model_sha256": model["sha256"],
-            "plugin_name": plugin.name,
-            "plugin_version": plugin.version,
-            "plugin_contract": self.plugins.contract(plugin.id),
-            "plugin_config": plugin_config,
-            "task": task,
-            "categories": [c.model_dump() for c in categories],
-        }
+        result = (
+            plan.model_dump(mode="json")
+            | resources
+            | {
+                "source_id": plan.source_id.hex,
+                "source_name": source["name"],
+                "plugin_name": plugin.name,
+                "plugin_version": plugin.version,
+                "plugin_contract": self.plugins.contract(plugin.id),
+                "plugin_config": plugin_config,
+                "task": task,
+                "categories": [c.model_dump() for c in categories],
+            }
+        )
         if len(json.dumps(result, ensure_ascii=False).encode()) > 128 * 1024:
             raise BusinessError(422, "单条方案配置过大，请减少场景规则")
         return result
@@ -200,7 +231,6 @@ class Repository:
                 ):
                     raise BusinessError(409, "同一次保存请求不能修改内容")
                 return application(self.require(connection, previous["app_id"]))
-            project = require_project(connection, values.project_id.hex, editable=True)
             if (
                 values.external_code
                 and connection.execute(
@@ -213,8 +243,6 @@ class Repository:
                 old = self.require(connection, app_id)
                 if old["revision"] != values.revision:
                     raise BusinessError(409, "检测应用已被修改，请重新打开配置")
-                if old["project_id"] != values.project_id.hex:
-                    raise BusinessError(409, "已有应用不能更换所属项目，请新建应用")
                 if connection.execute(
                     "SELECT 1 FROM detection_sessions WHERE app_id=? AND state IN ('loading','waiting','running')",
                     (app_id,),
@@ -222,25 +250,13 @@ class Repository:
                     raise BusinessError(409, "请先停止此应用的检测会话")
             elif values.revision != 0:
                 raise BusinessError(409, "新应用版本必须为零")
-            plans = [
-                self.freeze_plan(connection, plan, values.project_id.hex, project["task"])
-                for plan in values.plans
-            ]
             station = Stations.require(connection, values.station_id)
-            source = next(
-                (s for s in json.loads(station["config_json"]) if s["id"] == values.source_id.hex),
-                None,
-            )
-            if not source:
-                raise BusinessError(404, "工位视频源不存在，请先在工位管理中配置")
+            sources = json.loads(station["config_json"])
+            plans = [self.freeze_plan(connection, plan, sources) for plan in values.plans]
             config = values.model_dump(mode="json", exclude={"request_id", "revision"}) | {
-                "project_name": project["name"],
                 "station_name": station["name"],
-                "source_name": source["name"],
                 "plans": plans,
             }
-            for field in ("project_id", "source_id"):
-                config[field] = getattr(values, field).hex
             serialized = json.dumps(config, ensure_ascii=False)
             if len(serialized.encode()) > 512 * 1024:
                 raise BusinessError(422, "应用配置过大")
@@ -252,10 +268,9 @@ class Repository:
                 )
             else:
                 connection.execute(
-                    "INSERT INTO detection_apps(id,project_id,name,revision,config_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO detection_apps(id,name,revision,config_json,created_at,updated_at) VALUES (?,?,?,?,?,?)",
                     (
                         identifier,
-                        values.project_id.hex,
                         values.name,
                         revision,
                         serialized,
@@ -316,28 +331,34 @@ class Repository:
                 return session(replay)
             if app["revision"] != values.revision:
                 raise BusinessError(409, "应用配置已更新，请刷新后启动")
-            require_project(connection, app["project_id"], editable=True)
             config = self.selected_context(json.loads(app["config_json"]), values)
             if external is not None:
                 config["external_trigger"] = external
-            self.plugins.require_contract(config)
-            model = connection.execute(
-                "SELECT sha256,size_bytes,dataset_id FROM model_versions WHERE id=? AND project_id=?",
-                (config["model_id"], config["project_id"]),
-            ).fetchone()
-            if not model or model["sha256"] != config["model_sha256"]:
-                raise BusinessError(409, "方案模型不存在或内容版本已变化，请重新配置应用")
-            categories = [
-                json.loads(row[0])
-                for row in connection.execute(
-                    "SELECT snapshot_json FROM dataset_categories WHERE version_id=? ORDER BY class_index",
-                    (model["dataset_id"],),
-                )
-            ]
-            if categories != config["categories"]:
-                raise BusinessError(409, "方案模型类别已变化，请重新配置应用")
-            if check_model_file is not None:
-                check_model_file(config["model_id"], model["size_bytes"])
+            plugin = self.plugins.require_contract(config)
+            if config["task"] not in plugin.tasks:
+                raise BusinessError(409, "方案任务与插件不匹配，请重新配置应用")
+            if plugin.capabilities.inputs == ("image",):
+                if config["project_id"] or config["model_id"] or config["categories"]:
+                    raise BusinessError(409, "图像检查方案资源无效，请重新配置应用")
+            else:
+                require_project(connection, config["project_id"], editable=True)
+                model = connection.execute(
+                    "SELECT sha256,size_bytes,dataset_id FROM model_versions WHERE id=? AND project_id=?",
+                    (config["model_id"], config["project_id"]),
+                ).fetchone()
+                if not model or model["sha256"] != config["model_sha256"]:
+                    raise BusinessError(409, "方案模型不存在或内容版本已变化，请重新配置应用")
+                categories = [
+                    json.loads(row[0])
+                    for row in connection.execute(
+                        "SELECT snapshot_json FROM dataset_categories WHERE version_id=? ORDER BY class_index",
+                        (model["dataset_id"],),
+                    )
+                ]
+                if categories != config["categories"]:
+                    raise BusinessError(409, "方案模型类别已变化，请重新配置应用")
+                if check_model_file is not None:
+                    check_model_file(config["model_id"], model["size_bytes"])
             station = Stations.require(connection, config["station_id"])
             source = next(
                 (s for s in json.loads(station["config_json"]) if s["id"] == config["source_id"]),
@@ -372,9 +393,16 @@ class Repository:
             # BEGIN IMMEDIATE serializes starts/stops. Validation happens before mutations;
             # an insert failure rolls back the old end state together with the new session.
             if previous:
+                self.finish_in_transaction(
+                    connection,
+                    previous["id"],
+                    "stopped",
+                    "新的检测请求已接替本次检测",
+                    reason="replaced",
+                )
                 connection.execute(
-                    "UPDATE detection_sessions SET state='stopped',end_reason='replaced',error='新的检测请求已接替本次检测',replaced_by_session_id=?,updated_at=? WHERE id=?",
-                    (identifier, timestamp, previous["id"]),
+                    "UPDATE detection_sessions SET replaced_by_session_id=? WHERE id=?",
+                    (identifier, previous["id"]),
                 )
             connection.execute(
                 "INSERT INTO detection_sessions(id,app_id,app_revision,station_id,source_id,station_revision,boot_id,request_id,context_json,state,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'loading',?,?,?)",
@@ -423,15 +451,86 @@ class Repository:
     def finish(
         self, identifier: str, state: str, error: str = "", *, reason: str | None = None
     ) -> None:
+        with self.db.connect(write=True) as connection:
+            self.finish_in_transaction(connection, identifier, state, error, reason=reason)
+
+    def finish_in_transaction(
+        self,
+        connection: sqlite3.Connection,
+        identifier: str,
+        state: str,
+        error: str = "",
+        *,
+        reason: str | None = None,
+    ) -> None:
+        """Settle only the last committed candidate, atomically with ending/replacement."""
         if state not in {"stopped", "failed"}:
             raise ValueError("Invalid terminal state")
         end = EndContext.model_validate({"state": state, "reason": reason or state})
-        with self.db.connect(write=True) as connection:
-            self.require_session(connection, identifier)
-            connection.execute(
-                "UPDATE detection_sessions SET state=?,error=?,end_reason=?,updated_at=? WHERE id=? AND state IN ('loading','waiting','running')",
-                (state, error[:1000], end.reason, now(), identifier),
+        row = self.require_session(connection, identifier)
+        if row["state"] not in ACTIVE:
+            return
+        result = json.loads(row["result_json"])
+        stamp = now()
+        if (
+            state == "stopped"
+            and end.reason in {"stopped", "replaced", "source_ended"}
+            and row["end_candidate_json"] != "{}"
+        ):
+            # A stop must not race ahead of the watchdog and turn a known fault into
+            # an acceptance decision. Only normally ending, healthy sessions settle.
+            station = connection.execute(
+                "SELECT * FROM stations WHERE id=?", (row["station_id"],)
+            ).fetchone()
+            statuses = json.loads(station["detection_status_json"]) if station else []
+            failed_source = any(
+                item["session_id"] == identifier and item["state"] == "error" for item in statuses
             )
+            if time.time() >= row["expires_at"]:
+                state, error = "stopped", "已达到本次检测时长，未生成最终判定"
+                end = EndContext(state="stopped", reason="timeout")
+            elif not self.station_valid(row, station) or failed_source:
+                state, error = "failed", "工位或视频采集异常，未生成最终判定"
+                end = EndContext(state="failed", reason="failed")
+        if (
+            state == "stopped"
+            and end.reason in {"stopped", "replaced", "source_ended"}
+            and row["end_candidate_json"] != "{}"
+        ):
+            context = json.loads(row["context_json"])
+            contract = context["plugin_contract"]
+            if (
+                contract["api_version"] < 3
+                or not contract["capabilities"]["can_complete"]
+                or not row["processed"]
+            ):
+                raise ValueError("Invalid persisted end candidate")
+            candidate = EndVerdict.model_validate_json(row["end_candidate_json"])
+            result = final_result(result, candidate, stamp)
+            state = "completed"
+        connection.execute(
+            "UPDATE detection_sessions SET state=?,error=?,end_reason=?,result_json=?,end_candidate_json='{}',updated_at=? WHERE id=?",
+            (
+                state,
+                error[:1000],
+                end.reason,
+                json.dumps(result, ensure_ascii=False, allow_nan=False),
+                stamp,
+                identifier,
+            ),
+        )
+
+    @staticmethod
+    def station_valid(row: sqlite3.Row, station: sqlite3.Row | None) -> bool:
+        return bool(
+            station is not None
+            and station["enabled"]
+            and station["detection_protocol"] == 1
+            and not station["config_error"]
+            and station["revision"] == row["station_revision"] == station["applied_revision"]
+            and station["boot_id"] == row["boot_id"]
+            and time.time() - station["last_seen"] < ONLINE_SECONDS
+        )
 
     def record_plugin_end(self, identifier: str, report: EndReport) -> None:
         with self.db.connect(write=True) as connection:

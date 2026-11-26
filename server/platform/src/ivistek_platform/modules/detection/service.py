@@ -23,13 +23,13 @@ from ivistek_plugin_sdk import (
     Observation,
     SceneResult,
 )
+from ivistek_plugin_sdk.image import ImageInspectionDetails
 from PIL import Image
 
 from ..projects.models import BusinessError, now
-from ..stations.service import ONLINE_SECONDS
 from ..training.service import TrainingService
 from ..validation.client import InferenceClient
-from .judgment import judgment
+from .judgment import final_result, judgment
 from .models import ACTIVE
 from .repository import Repository
 from .scene_process import PluginError, SceneProcess
@@ -70,7 +70,7 @@ class Detections:
         # Live equipment sessions never resume automatically after a platform restart.
         with self.repository.db.connect(write=True) as connection:
             connection.execute(
-                "UPDATE detection_sessions SET state='failed',end_reason='restart',error='平台已重启，请确认现场状态后重新启动检测',updated_at=? WHERE state IN ('loading','waiting','running')",
+                "UPDATE detection_sessions SET state='failed',end_reason='restart',end_candidate_json='{}',error='平台已重启，请确认现场状态后重新启动检测',updated_at=? WHERE state IN ('loading','waiting','running')",
                 (now(),),
             )
             connection.execute(
@@ -112,14 +112,7 @@ class Detections:
 
     @staticmethod
     def station_valid(row: sqlite3.Row, station: sqlite3.Row) -> bool:
-        return bool(
-            station["enabled"]
-            and station["detection_protocol"] == 1
-            and not station["config_error"]
-            and station["revision"] == row["station_revision"] == station["applied_revision"]
-            and station["boot_id"] == row["boot_id"]
-            and time.time() - station["last_seen"] < ONLINE_SECONDS
-        )
+        return Repository.station_valid(row, station)
 
     def assignments(
         self, connection: sqlite3.Connection, station: sqlite3.Row
@@ -344,17 +337,18 @@ class Detections:
         if self.cancelled(identifier):
             return
         plugin = self.repository.plugins.require_contract(config)
-        if not self.client.info()["installed"]:
-            raise BusinessError(409, "推理引擎尚未安装，请安装服务端推理依赖后重试")
-        if self.cancelled(identifier):
-            return
-        self.client.upload(
-            self.training.model_file(config["project_id"], config["model_id"]),
-            config["model_sha256"],
-            lambda: self.cancelled(identifier),
-        )
-        if self.cancelled(identifier):
-            return
+        if plugin.capabilities.inputs == ("detections",):
+            if not self.client.info()["installed"]:
+                raise BusinessError(409, "推理引擎尚未安装，请安装服务端推理依赖后重试")
+            if self.cancelled(identifier):
+                return
+            self.client.upload(
+                self.training.model_file(config["project_id"], config["model_id"]),
+                config["model_sha256"],
+                lambda: self.cancelled(identifier),
+            )
+            if self.cancelled(identifier):
+                return
         scene = SceneProcess(
             plugin.id,
             plugin.version,
@@ -394,55 +388,81 @@ class Detections:
             ):
                 return False
             self.consumed[identifier] = frame.sequence
-        prediction = self.client.predict_bytes(
-            frame.jpeg,
-            inference.PredictSpec(
-                model_sha256=config["model_sha256"],
-                image_sha256=hashlib.sha256(frame.jpeg).hexdigest(),
-                image_size_bytes=len(frame.jpeg),
-                confidence=config["confidence"],
-                image_size=config["image_size"],
-                device=config["device"],
-            ),
-            lambda: self.cancelled(identifier),
-        )
-        if self.cancelled(identifier):
-            return True
-        # Stateful plugins must never advance on predictions already too old to publish.
-        # Reserve the plugin's two-second execution bound inside the eight-second frame age.
-        if time.monotonic() - frame.received > 6:
-            return True
-        categories = [Category.model_validate(c) for c in config["categories"]]
-        with Image.open(io.BytesIO(frame.jpeg)) as image:
-            dimensions = image.size
-        if (
-            list(prediction.names) != [c.name for c in categories]
-            or (prediction.width, prediction.height) != dimensions
-        ):
-            raise ValueError("推理类别或画面尺寸与固定模型及输入不一致")
-        if len(prediction.detections) > 1000 or any(
-            not math.isfinite(value) or value < 0
-            for value in (prediction.elapsed_ms, prediction.model_ms, prediction.decode_ms)
-        ):
-            raise ValueError("推理结果超出允许范围")
-        detections = []
-        for box in prediction.detections:
-            if (
-                box.class_index >= len(categories)
-                or box.x + box.width > 1.000001
-                or box.y + box.height > 1.000001
-            ):
-                raise ValueError("推理目标框格式无效")
-            detections.append(
-                ObjectDetection(
-                    category_id=categories[box.class_index].id,
-                    confidence=box.confidence,
-                    x=box.x,
-                    y=box.y,
-                    width=box.width,
-                    height=box.height,
-                )
+        processing_started = time.monotonic()
+        image_input = config["plugin_contract"]["capabilities"]["inputs"] == ["image"]
+        encoded_image: str | None = None
+        if image_input:
+            with Image.open(io.BytesIO(frame.jpeg)) as image:
+                dimensions = image.size
+                image.thumbnail((960, 960))
+                stream = io.BytesIO()
+                image.convert("RGB").save(stream, "JPEG", quality=80)
+            encoded_image = base64.b64encode(stream.getvalue()).decode("ascii")
+            if len(encoded_image) > 400000:
+                raise BusinessError(422, "图像内容超过处理上限，请降低采集尺寸")
+            categories = []
+            detections: list[ObjectDetection] = []
+            truncated = False
+            elapsed_ms = model_ms = 0.0
+            decode_ms = (time.monotonic() - processing_started) * 1000
+        else:
+            prediction = self.client.predict_bytes(
+                frame.jpeg,
+                inference.PredictSpec(
+                    model_sha256=config["model_sha256"],
+                    image_sha256=hashlib.sha256(frame.jpeg).hexdigest(),
+                    image_size_bytes=len(frame.jpeg),
+                    confidence=config["confidence"],
+                    image_size=config["image_size"],
+                    device=config["device"],
+                ),
+                lambda: self.cancelled(identifier),
             )
+            if self.cancelled(identifier):
+                return True
+            # Stateful plugins must never advance on predictions already too old to publish.
+            # Reserve the plugin's two-second execution bound inside the eight-second frame age.
+            if time.monotonic() - frame.received > 6:
+                return True
+            categories = [Category.model_validate(c) for c in config["categories"]]
+            with Image.open(io.BytesIO(frame.jpeg)) as image:
+                dimensions = image.size
+            if (
+                list(prediction.names) != [c.name for c in categories]
+                or (prediction.width, prediction.height) != dimensions
+            ):
+                raise ValueError("推理类别或画面尺寸与固定模型及输入不一致")
+            if len(prediction.detections) > 1000 or any(
+                not math.isfinite(value) or value < 0
+                for value in (prediction.elapsed_ms, prediction.model_ms, prediction.decode_ms)
+            ):
+                raise ValueError("推理结果超出允许范围")
+            detections = []
+            for box in prediction.detections:
+                if (
+                    box.class_index >= len(categories)
+                    or box.x + box.width > 1.000001
+                    or box.y + box.height > 1.000001
+                ):
+                    raise ValueError("推理目标框格式无效")
+                detections.append(
+                    ObjectDetection(
+                        category_id=categories[box.class_index].id,
+                        confidence=box.confidence,
+                        x=box.x,
+                        y=box.y,
+                        width=box.width,
+                        height=box.height,
+                    )
+                )
+            truncated = prediction.limit_reached
+            elapsed_ms, model_ms, decode_ms = (
+                prediction.elapsed_ms,
+                prediction.model_ms,
+                prediction.decode_ms,
+            )
+        if self.cancelled(identifier) or time.monotonic() - frame.received > 6:
+            return True
         result = SceneResult.model_validate(
             scene.evaluate(
                 Observation(
@@ -450,15 +470,23 @@ class Detections:
                     sequence=frame.sequence,
                     elapsed_seconds=max(0, frame.received - started),
                     detections=tuple(detections),
-                    truncated=prediction.limit_reached,
+                    truncated=truncated,
+                    image_base64=encoded_image,
                 )
             )
         )
+        image_details = (
+            ImageInspectionDetails.model_validate(result.details) if image_input else None
+        )
+        if image_input:
+            elapsed_ms = (time.monotonic() - processing_started) * 1000
         if set(result.counts) - {c.id for c in categories} or any(
             count < 0 or count > 1000 for count in result.counts.values()
         ):
             raise ValueError("插件返回了无效类别统计")
-        if result.terminal and not config["plugin_contract"]["capabilities"]["can_complete"]:
+        if (result.terminal or result.on_end is not None) and not config["plugin_contract"][
+            "capabilities"
+        ]["can_complete"]:
             raise ValueError("插件未声明产生终态的能力")
         data: dict[str, object] = {
             "session_id": identifier,
@@ -469,18 +497,30 @@ class Detections:
             "inspection_item": config.get("inspection_item", ""),
             "station_revision": row["station_revision"],
             "sequence": frame.sequence,
-            "width": prediction.width,
-            "height": prediction.height,
-            "elapsed_ms": prediction.elapsed_ms,
-            "model_ms": prediction.model_ms,
-            "decode_ms": prediction.decode_ms,
+            "width": dimensions[0],
+            "height": dimensions[1],
+            "elapsed_ms": elapsed_ms,
+            "model_ms": model_ms,
+            "decode_ms": decode_ms,
             "detections": [box.model_dump() for box in detections],
-            "scene": result.model_dump(),
+            "scene": result.model_dump(exclude={"on_end"}),
             "plugin_result_version": config["plugin_contract"]["result_version"],
             "evaluated_at": now(),
         }
+        if image_details is not None:
+            data["overlays"] = [
+                overlay.model_dump(mode="json") for overlay in image_details.overlays
+            ]
         data["judgment"] = judgment("completed" if result.terminal else "running", data)
         serialized = json.dumps(data, ensure_ascii=False, allow_nan=False)
+        candidate = "{}"
+        if result.on_end is not None:
+            if config["plugin_contract"]["api_version"] < 3:
+                raise ValueError("End candidates require plugin API 3")
+            candidate = result.on_end.model_dump_json()
+            if len(candidate.encode()) > 128 * 1024:
+                raise ValueError("End candidate exceeds size bound")
+            final_result(data, result.on_end, now())
         if len(serialized.encode()) > 256 * 1024:
             raise ValueError("插件输出超过大小限制")
         if self.cancelled(identifier):
@@ -494,11 +534,12 @@ class Detections:
             if not self.station_valid(row, station):
                 return True
             changed = connection.execute(
-                "UPDATE detection_sessions SET state=?,end_reason=?,error='',processed=processed+1,result_json=?,updated_at=? WHERE id=? AND state IN ('waiting','running') AND expires_at>?",
+                "UPDATE detection_sessions SET state=?,end_reason=?,error='',processed=processed+1,result_json=?,end_candidate_json=?,updated_at=? WHERE id=? AND state IN ('waiting','running') AND expires_at>?",
                 (
                     "completed" if result.terminal else "running",
                     "completed" if result.terminal else "",
                     serialized,
+                    candidate,
                     now(),
                     identifier,
                     time.time(),

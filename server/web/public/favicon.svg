@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+    <title id="title">iVistek 图标</title>
+    <g fill="none" stroke="#3468db" stroke-width="7" stroke-linejoin="round">
+      <path d="M40 12H12V40 M12 88V116H40 M88 116H116V88"/>
+      <path d="M88 12H116V40" stroke="#16a6bf"/>
+    </g>
+    <path fill="#3468db" d="M29 38H45L64 83L83 38H99L71 101H57Z"/>
+    </svg>

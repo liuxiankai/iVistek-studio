@@ -102,9 +102,8 @@ class FieldGateway:
             if not row:
                 raise BusinessError(404, "未找到此请求对应的检测会话，请使用原启动请求编号")
             if command.type == "stop":
-                connection.execute(
-                    "UPDATE detection_sessions SET state='stopped',end_reason='stopped',error='上位机已停止检测',updated_at=? WHERE id=? AND state IN ('loading','waiting','running')",
-                    (now(), row["id"]),
+                self.repository.finish_in_transaction(
+                    connection, row["id"], "stopped", "上位机已停止检测"
                 )
                 row = self.repository.require_session(connection, row["id"])
             context = json.loads(row["context_json"])

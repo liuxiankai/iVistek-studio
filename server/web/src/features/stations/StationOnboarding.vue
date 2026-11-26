@@ -16,12 +16,49 @@ interface Connection {
 }
 const connection = ref<Connection>(),
   mode = ref('local'),
-  stationId = ref('station-local')
+  stationId = ref('')
 const error = ref(''),
   status = ref(''),
   checking = ref(false),
   found = ref<Station>()
 const copied = ref(false)
+const pairingCode = ref(''),
+  pairingBusy = ref(false),
+  pairingCopied = ref(false)
+let pairingExpiry: ReturnType<typeof setTimeout> | undefined
+async function generatePairing() {
+  pairingBusy.value = true
+  error.value = ''
+  pairingCode.value = ''
+  pairingCopied.value = false
+  clearTimeout(pairingExpiry)
+  try {
+    const result = await request<{ code: string; expires_in: number }>(
+      '/stations/connection/pairing',
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+        signal: metadataController.signal,
+      },
+    )
+    pairingCode.value = result.code
+    pairingExpiry = setTimeout(() => {
+      pairingCode.value = ''
+    }, result.expires_in * 1000)
+  } catch (cause) {
+    if (!metadataController.signal.aborted) error.value = message(cause)
+  } finally {
+    pairingBusy.value = false
+  }
+}
+async function copyPairing() {
+  try {
+    await navigator.clipboard.writeText(pairingCode.value)
+    pairingCopied.value = true
+  } catch {
+    error.value = '无法自动复制，请选中配对码手动复制。'
+  }
+}
 let controller: AbortController | undefined
 const metadataController = new AbortController()
 
@@ -87,6 +124,7 @@ onMounted(load)
 onUnmounted(() => {
   controller?.abort()
   metadataController.abort()
+  clearTimeout(pairingExpiry)
 })
 </script>
 
@@ -103,23 +141,24 @@ onUnmounted(() => {
       >
       <section>
         <h3><span>1</span>{{ mode === 'local' ? '启动本机工位' : '在工位电脑打开接入设置' }}</h3>
-        <template v-if="mode === 'local'">
-          <p>
-            运行项目中的 <code>deploy/start.cmd</code> 可同时启动两端，默认工位编号为
-            <code>station-local</code>。Linux 使用 <code>bash deploy/start.sh</code>。
-          </p>
-          <p>
-            如果两端已经一起启动，直接在下方检查接入状态。需要单独配置时，可使用下面的工位设置入口；先停止原窗口中的工位，避免重复启动。
-          </p>
-        </template>
-        <p v-else>
-          在工位电脑准备本项目源码和
-          uv，运行下面的脚本。它会安装工位依赖并打开本机设置页，不需要安装训练模型或网页开发环境。
+        <p>
+          在工位电脑解压完整工位包，双击
+          <code>iVistek-station.exe</code>。首次启动会自动打开连接设置页。
         </p>
-        <div class="script-grid">
-          <div><small>Windows 工位设置</small><code>deploy/setup-station.cmd</code></div>
-          <div><small>Linux 工位设置</small><code>bash deploy/setup-station.sh</code></div>
-        </div>
+        <p v-if="mode === 'local'">
+          先启动服务端，再在工位设置页选择“连接本机平台”，点击“连接并启动”，无需手动复制凭据。
+        </p>
+        <p v-else>
+          选择“使用配对码”，填写下方的平台连接地址及配对码。跨电脑连接还需部署人员配置证书。
+        </p>
+        <details>
+          <summary>源码开发环境</summary>
+          <p>
+            Windows 可使用 <code>deploy/setup-station.cmd</code>；Linux 使用
+            <code>bash deploy/setup-station.sh</code>。源码设置脚本仍采用管理员提供的接入凭据，正式
+            EXE 使用下方的配对流程。
+          </p>
+        </details>
       </section>
       <section>
         <h3><span>2</span>填写连接信息并启动</h3>
@@ -138,20 +177,29 @@ onUnmounted(() => {
           >当前平台仅监听本机，其他电脑暂时无法接入。需先由部署人员配置可达监听地址、双方证书及允许的工位身份。</NAlert
         >
         <p>
-          在工位设置页填写独立工位编号、平台信息和接入凭据。点击“测试连接”，通过后点击“保存并启动工位”。
+          配对成功后自动保存连接信息，下次直接启动工位即可。同机自动连接不可用时，也可以使用配对码。
         </p>
-        <p>
-          单独启动时，凭据须与服务端的
-          <code>{{ connection?.token_env || 'IVISTEK_RPC_TOKEN' }}</code>
-          一致，由部署人员提供；一键组合启动的临时凭据不能复用于独立启动。凭据不会在本页面显示。
-        </p>
+        <div class="pairing-card">
+          <NButton :loading="pairingBusy" :disabled="!connection" @click="generatePairing">{{
+            pairingCode ? '重新生成配对码' : '生成配对码'
+          }}</NButton>
+          <template v-if="pairingCode">
+            <code class="pairing-code">{{ pairingCode }}</code>
+            <NButton size="small" @click="copyPairing">{{
+              pairingCopied ? '已复制' : '复制配对码'
+            }}</NButton>
+          </template>
+          <p>配对码 5 分钟内有效，仅可使用一次；重新生成后旧码立即失效。请仅交给需要接入的工位。</p>
+        </div>
         <p v-if="mode === 'remote'">
           跨电脑必须启用证书连接。工位证书身份须等于工位编号，并由服务端允许；视频文件路径及证书路径均指工位电脑上的文件。
         </p>
       </section>
       <section>
         <h3><span>3</span>确认注册并配置视频源</h3>
-        <label class="station-label" for="onboarding-station">要检查的工位编号</label>
+        <label class="station-label" for="onboarding-station"
+          >要检查的工位编号（工位连接页中显示）</label
+        >
         <div class="check-row">
           <NInput
             v-model:value="stationId"
@@ -189,7 +237,7 @@ onUnmounted(() => {
 }
 .intro,
 p {
-  color: #718096;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.8;
   margin: 0;
@@ -198,7 +246,7 @@ section {
   display: grid;
   gap: 12px;
   padding-top: 18px;
-  border-top: 1px solid #edf0f5;
+  border-top: 1px solid var(--border);
 }
 h3 {
   display: flex;
@@ -207,7 +255,7 @@ h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: #34445a;
+  color: var(--text);
 }
 h3 span {
   width: 24px;
@@ -215,14 +263,30 @@ h3 span {
   display: grid;
   place-items: center;
   border-radius: 5px;
-  background: #edf4ff;
-  color: #2563eb;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 12px;
 }
 code {
-  color: #425976;
+  color: var(--text-secondary);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+.pairing-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pairing-card p {
+  width: 100%;
+}
+.pairing-code {
+  font-size: 15px;
+  user-select: all;
+  padding: 10px;
+  background: var(--surface-soft);
+  border-radius: 6px;
 }
 .script-grid {
   display: grid;
@@ -233,11 +297,11 @@ code {
   display: grid;
   gap: 8px;
   padding: 12px 16px;
-  border: 1px solid #e3e8ef;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 small {
-  color: #8290a2;
+  color: var(--subtle);
   font-size: 11px;
 }
 .connection-card {
@@ -245,7 +309,7 @@ small {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: #f5f8fc;
+  background: var(--surface-soft);
   border-radius: 6px;
   padding: 14px 16px;
 }
@@ -257,16 +321,16 @@ dl {
   font-size: 12px;
 }
 dt {
-  color: #8290a2;
+  color: var(--subtle);
 }
 dd {
   margin: 0;
-  color: #34445a;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 .station-label {
   font-size: 12px;
-  color: #506077;
+  color: var(--text-secondary);
 }
 .check-row {
   display: flex;
@@ -276,11 +340,11 @@ dd {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  background: white;
+  background: var(--surface);
   padding: 18px 28px;
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  border-top: 1px solid #edf0f5;
+  border-top: 1px solid var(--border);
 }
 </style>

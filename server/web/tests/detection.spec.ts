@@ -92,6 +92,96 @@ const packet: DetectionResult = { session_id: runId, station_id: 'station-01', s
   jpeg_base64: '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AH8Af//Z',
 }
 
+test('session memory keeps observed objects after disappearance and clears for a new session', async ({ page }) => {
+  const manifest = { ...detectionPlugin, version: '1.2.0', result_version: 2,
+    capabilities: { ...detectionPlugin.capabilities, stateful: true } }
+  let current: Session = { ...record, context: { ...record.context, plugin_version: '1.2.0', plugin_contract: manifest } }
+  let latest: DetectionResult = { ...packet, plugin_result_version: 2,
+    scene: { outcome: 'observed', message: '本轮见过即保留', counts: { [categoryId]: 1 },
+      details: { aggregation: 'session_peak', observed: [{ id: categoryId, name: '阀体', count: 1 }] } } }
+  await page.route('**/api/detection/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/apps')) return route.fulfill({ json: { items: [application], total: 1 } })
+    if (path.endsWith('/sessions')) return route.fulfill({ json: { items: [current], total: 1 } })
+    if (path.endsWith('/latest')) return route.fulfill({ json: latest })
+    if (path.endsWith('/stop')) {
+      current = { ...current, state: 'stopped', last_result: latest }
+      return route.fulfill({ json: current })
+    }
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('/detection')
+  const memory = page.getByRole('region', { name: '零件检测清单' })
+  await expect(memory).toContainText('阀体已检测')
+  await expect(page.locator('[data-detection-box]')).toHaveCount(1)
+  latest = { ...latest, sequence: 25, detections: [] }
+  await expect(page.locator('.detection-stats')).toContainText('本帧 0 个目标')
+  await expect(page.locator('[data-detection-box]')).toHaveCount(0)
+  await expect(memory).toContainText('阀体已检测')
+  await expect(page.getByRole('region', { name: '零件检测清单' }).getByLabel('已检测', { exact: true })).toHaveCount(1)
+  await page.getByRole('button', { name: '停止检测', exact: true }).click()
+  await expect(memory).toContainText('该记录保存的检测状态')
+  await expect(memory).toContainText('阀体已检测')
+  current = { ...current, id: '9'.repeat(32), state: 'running', last_result: {} }
+  latest = { ...latest, session_id: current.id, sequence: 1,
+    scene: { outcome: 'observed', message: '', counts: { [categoryId]: 0 },
+      details: { aggregation: 'session_peak', observed: [] } } }
+  await page.reload()
+  await expect(memory).toContainText('未检测到')
+  await expect(memory).not.toContainText('阀体已检测')
+})
+
+for (const complete of [false, true]) {
+  test(`generic checklist stays live and only shows ${complete ? 'OK' : 'NG'} after completion`, async ({ page }) => {
+    const categories = [...record.context.categories, { id: 'spring', name: 'spring', description: '弹簧', class_index: 1, color: '#22845c' }]
+    const manifest = { ...detectionPlugin, version: '1.3.0', api_version: 3, result_version: 3, capabilities: { stateful: true, can_complete: true, inputs: ['detections'] } }
+    let current: Session = { ...record, judgment: { version: 1, scope: 'none', outcome: 'unknown' }, context: { ...record.context, categories, plugin_version: '1.3.0', plugin_contract: manifest } }
+    let latest: DetectionResult | null = null
+    await page.route('**/api/detection/**', route => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/apps')) return route.fulfill({ json: { items: [application], total: 1 } })
+      if (path.endsWith('/sessions')) return route.fulfill({ json: { items: [current], total: 1 } })
+      if (path.endsWith('/latest')) return route.fulfill({ json: latest })
+      if (path.endsWith('/stop')) {
+        const judgment = { version: 1 as const, scope: 'final' as const, outcome: complete ? 'pass' as const : 'fail' as const }
+        current = { ...current, state: 'completed', judgment, last_result: { ...latest!, judgment, scene: { ...latest!.scene, terminal: true } } }
+        return route.fulfill({ json: current })
+      }
+      return route.fulfill({ status: 404 })
+    })
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto('/detection')
+    const checklist = page.getByRole('region', { name: '零件检测清单' })
+    const summary = page.getByLabel('检测结果面板').locator('.judgment-summary')
+    await expect(checklist.getByLabel('未检测到', { exact: true })).toHaveCount(2)
+    latest = { ...packet, plugin_result_version: 3, judgment: { version: 1, scope: 'current', outcome: 'fail' },
+      scene: { outcome: 'fail', terminal: false, message: 'NG · 未检测到：弹簧', counts: { [categoryId]: 1, spring: 0 }, details: { aggregation: 'session_peak', missing: ['弹簧'] } } }
+    await expect(summary).toContainText('检测中')
+    await expect(summary).not.toContainText(/OK|NG/)
+    await expect(page.getByLabel('检测结果面板')).not.toContainText('本帧目标')
+    await expect(page.getByLabel('检测结果面板')).not.toContainText('关闭页面不会停止检测')
+    await expect(checklist.getByLabel('已检测', { exact: true })).toHaveCount(1)
+    await expect(checklist.getByLabel('未检测到', { exact: true })).toHaveCount(1)
+    const rows = await checklist.locator('li').evaluateAll(elements => elements.map(element => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y } }))
+    expect(rows[0].x).toBe(rows[1].x)
+    expect(rows[1].y).toBeGreaterThan(rows[0].y)
+    if (complete) {
+      latest = { ...latest, sequence: latest.sequence + 1, detections: [], judgment: { version: 1, scope: 'current', outcome: 'pass' },
+        scene: { outcome: 'pass', terminal: false, message: 'OK · 全部零件已检测到', counts: { [categoryId]: 1, spring: 1 }, details: { aggregation: 'session_peak', missing: [] } } }
+      await expect(checklist.getByLabel('已检测', { exact: true })).toHaveCount(2)
+      await expect(summary).toContainText('检测中')
+      await expect(summary).not.toContainText(/OK|NG/)
+    }
+    await page.screenshot({ path: `var/verification/generic-detection-running-${complete}.png` })
+    await page.getByRole('button', { name: '停止检测', exact: true }).click()
+    await expect(summary).toContainText('最终结果')
+    await expect(summary).toContainText(complete ? 'OK' : 'NG')
+    if (!complete) await expect(summary).toContainText('未检测到：弹簧')
+    await expect(checklist.getByLabel('已检测', { exact: true })).toHaveCount(complete ? 2 : 1)
+    await page.screenshot({ path: `var/verification/generic-detection-final-${complete ? 'ok' : 'ng'}.png` })
+  })
+}
+
 test('create application, retry start safely, inspect detections, stop and delete', async ({ page }) => {
   let app: Application | null = null, run: Session | null = null
   const starts: string[] = [], errors: string[] = []
@@ -132,8 +222,10 @@ test('create application, retry start safely, inspect detections, stop and delet
   const dialog = page.getByRole('dialog', { name: '创建检测应用' })
   await expect(dialog.getByRole('button', { name: '保存应用' })).toBeDisabled()
   await dialog.getByRole('textbox', { name: '应用名称' }).fill(application.name)
-  await dialog.getByRole('textbox', { name: '上位机检测指令码', exact: true }).fill('VALVE_A')
-  await dialog.getByLabel('所属项目', { exact: true }).click()
+  await dialog.getByText('现场通信接入（上位机对接时查看）', { exact: true }).click()
+  await expect(dialog.getByRole('textbox', { name: '应用调用标识', exact: true })).toHaveValue(/^app_[0-9a-f]{16}$/)
+  await dialog.getByRole('textbox', { name: '应用调用标识', exact: true }).fill('VALVE_A')
+  await dialog.getByLabel('模型所属项目', { exact: true }).click()
   await page.getByText('制动阀', { exact: true }).click()
   await dialog.getByLabel('模型版本', { exact: true }).click()
   await page.getByText('阀体检测 V2', { exact: true }).click()
@@ -152,7 +244,7 @@ test('create application, retry start safely, inspect detections, stop and delet
   await expect(page.getByRole('img', { name: '实时检测结果画面' })).toBeVisible()
   expect(starts[0]).toBe(starts[1])
   await expect(page.locator('[data-detection-box]')).toHaveCount(1)
-  await expect(page.locator('.category-counts')).toContainText('阀体 1')
+  await expect(page.getByRole('region', { name: '零件检测清单' }).getByLabel('已检测', { exact: true })).toHaveCount(1)
   await expect(page.getByRole('button', { name: '删除应用' })).toBeDisabled()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.screenshot({ path: 'var/verification/detection-workspace.png', fullPage: true })
@@ -212,10 +304,10 @@ test('live image and judgment expire locally while the next request is stalled',
   try {
     await page.goto('/detection')
     await expect(page.getByRole('img', { name: '实时检测结果画面' })).toBeVisible()
-    await expect(page.locator('.judgment-summary')).toContainText('当前判定 · 符合要求')
+    await expect(page.locator('.judgment-summary')).toContainText('检测中')
     await expect.poll(() => calls).toBe(2)
     await expect(page.getByRole('img', { name: '实时检测结果画面' })).toHaveCount(0, { timeout: 1800 })
-    await expect(page.locator('.category-counts')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: '零件检测清单' }).getByLabel('已检测', { exact: true })).toHaveCount(0)
     await expect(page.locator('.judgment-summary')).toContainText('暂无有效判定')
     await expect(page.getByText('实时结果已过期，等待新的检测画面。', { exact: true }).first()).toBeVisible()
     release()
@@ -372,7 +464,7 @@ test('live trained model and station run from the browser, survive navigation an
     await page.getByRole('button', { name: '创建应用', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '创建检测应用' })
     await dialog.getByRole('textbox', { name: '应用名称' }).fill(name)
-    await dialog.getByLabel('所属项目', { exact: true }).click()
+    await dialog.getByLabel('模型所属项目', { exact: true }).click()
     await page.getByText(project.name, { exact: true }).click()
     await dialog.getByLabel('模型版本', { exact: true }).click()
     await page.getByText(model.name, { exact: true }).click()

@@ -297,8 +297,8 @@ watch(
 .assembly-form {
   display: grid;
   gap: 14px;
-  border: 1px solid #e2e8f0;
-  background: #fbfcfe;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
   padding: 18px;
   border-radius: 8px;
 }
@@ -315,11 +315,11 @@ watch(
 h4 {
   margin: 0;
   font-size: 13px;
-  color: #34445a;
+  color: var(--text);
 }
 p {
   margin: 0;
-  color: #7b8798;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.7;
 }
@@ -346,10 +346,10 @@ p {
   margin-top: 14px;
 }
 .step-card {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 14px;
-  background: white;
+  background: var(--surface);
 }
 .step-heading {
   margin-bottom: 14px;
@@ -362,11 +362,11 @@ p {
 .cover-row > span {
   flex-shrink: 0;
   font-size: 12px;
-  color: #7b8798;
+  color: var(--muted);
 }
 summary {
   cursor: pointer;
   font-size: 12px;
-  color: #607087;
+  color: var(--muted);
 }
 </style>

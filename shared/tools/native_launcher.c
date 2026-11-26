@@ -13,8 +13,7 @@ static int fail(const wchar_t *message, int code, BOOL interactive) {
     if (interactive) {
         MessageBoxW(NULL,
             L"程序启动失败，请查看控制台中的详细原因。\n\n"
-            L"首次使用请按 README.md 配置：在 EXE 旁准备 config.toml，"
-            L"或通过快捷方式的 --config 参数指定外部配置，并设置通信凭据。\n\n"
+            L"服务端首次启动会创建本机配置和凭据。工位端请先按 README.md 导入配对文件。\n\n"
             L"请保留整个发布目录，不要单独移动或重命名 EXE。",
             L"iVistek Studio", MB_OK | MB_ICONERROR);
     }
@@ -42,8 +41,9 @@ int wmain(int argc, wchar_t **argv) {
     *filename = L'\0';
     wchar_t *extension = wcsrchr(role, L'.');
     if (extension) *extension = L'\0';
+    BOOL product = !wcscmp(role, L"iVistek-server") || !wcscmp(role, L"iVistek-station");
     if (wcscmp(role, L"platform") && wcscmp(role, L"trainer") &&
-        wcscmp(role, L"inference") && wcscmp(role, L"station")) {
+        wcscmp(role, L"inference") && wcscmp(role, L"station") && !product) {
         return fail(L"Keep the original executable name: platform, trainer, inference or station.", 2, interactive);
     }
     swprintf(python, PATH_CAP, L"%ls\\runtime\\python.exe", root);
@@ -54,7 +54,7 @@ int wmain(int argc, wchar_t **argv) {
         GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES) {
         return fail(L"The application is incomplete. Keep app, runtime and launch.py beside this EXE.", 2, interactive);
     }
-    if (argc == 1 && GetFileAttributesW(config) == INVALID_FILE_ATTRIBUTES) {
+    if (argc == 1 && !product && GetFileAttributesW(config) == INVALID_FILE_ATTRIBUTES) {
         return fail(L"Please supply --config followed by your configuration file path, or create config.toml beside this EXE. See README.md. Do not use the example without configuring it.", 2, interactive);
     }
     /* Restrict dependency lookup to the application runtime and system locations. */
@@ -79,7 +79,7 @@ int wmain(int argc, wchar_t **argv) {
     arguments[count++] = L"-B";
     arguments[count++] = script;
     arguments[count++] = role;
-    if (argc == 1) {
+    if (argc == 1 && !product) {
         arguments[count++] = L"--config";
         arguments[count++] = config;
     } else {

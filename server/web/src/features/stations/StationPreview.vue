@@ -41,8 +41,14 @@ watch(
       <div>
         <h3>{{ source.name }}</h3>
         <span
-          >{{ source.kind === 'file' ? '视频文件' : 'RTSP 摄像头' }} ·
-          {{ picture ? '实时预览' : (stateLabels[status?.state ?? 'idle'] ?? '等待状态') }}</span
+          >{{
+            source.kind === 'image'
+              ? '图片文件'
+              : source.kind === 'file'
+                ? '视频文件'
+                : 'RTSP 摄像头'
+          }}
+          · {{ picture ? '实时预览' : (stateLabels[status?.state ?? 'idle'] ?? '等待状态') }}</span
         >
       </div>
       <NButton v-if="active" @click="stop"><Square :size="14" />停止预览</NButton>
@@ -72,10 +78,10 @@ watch(
 </template>
 <style scoped>
 .preview-panel {
-  border: 1px solid #e3e8ef;
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
-  background: white;
+  background: var(--surface);
 }
 header {
   display: flex;
@@ -89,7 +95,7 @@ h3 {
 }
 header span,
 footer {
-  color: #758195;
+  color: var(--muted);
   font-size: 12px;
 }
 footer {

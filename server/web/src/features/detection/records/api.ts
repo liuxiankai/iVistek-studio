@@ -17,6 +17,7 @@ export interface RecordSummary {
   plan_name: string
   state: string
   end_reason: string
+  error?: string
   created_at: string
   ended_at: string
   processed: number

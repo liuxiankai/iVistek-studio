@@ -1,7 +1,7 @@
 export interface VideoSource {
   id: string
   name: string
-  kind: 'file' | 'rtsp'
+  kind: 'file' | 'rtsp' | 'image'
   address: string
   username: string
   has_password: boolean

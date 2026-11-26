@@ -224,6 +224,7 @@ def test_global_queries_survive_app_deletion_and_filters_use_frozen_context(live
     assert records.search(RecordQuery(since=datetime.now(UTC) + timedelta(days=1)))["total"] == 0
     assert records.search(RecordQuery(page=2))["items"] == []
     assert records.search(RecordQuery())["items"][0]["ended_at"]
+    assert records.search(RecordQuery())["items"][0]["error"] == "manual"
 
 
 def test_http_validation_scoped_evidence_and_missing_snapshots(live):
@@ -351,8 +352,20 @@ def test_schema_15_upgrade_preserves_original_result_without_inventing_past_imag
             (stamp, stamp),
         )
         connection.execute(
-            "INSERT INTO detection_apps(id,project_id,name,revision,config_json,created_at,updated_at) VALUES ('a','p','a',1,'{}',?,?)",
-            (stamp, stamp),
+            "INSERT INTO detection_apps(id,project_id,name,revision,config_json,created_at,updated_at) VALUES ('a','p','a',1,?,?,?)",
+            (
+                json.dumps(
+                    {
+                        "project_id": "p",
+                        "project_name": "p",
+                        "source_id": "source",
+                        "source_name": "camera",
+                        "plans": [{"id": "default"}],
+                    }
+                ),
+                stamp,
+                stamp,
+            ),
         )
         connection.execute(
             "INSERT INTO detection_sessions(id,app_id,app_revision,station_id,source_id,station_revision,boot_id,request_id,context_json,state,expires_at,created_at,updated_at,result_json) VALUES ('r','a',1,'s','source',1,'boot','request','{}','stopped',0,?,?,?)",

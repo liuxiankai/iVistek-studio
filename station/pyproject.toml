@@ -2,7 +2,7 @@
 name = "ivistek-station"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["ivistek-runtime", "opencv-python-headless>=4.11,<5", "numpy>=2.2,<2.3", "websockets>=15,<16", "av>=16,<17"]
+dependencies = ["ivistek-runtime", "pillow>=12,<13", "opencv-python-headless>=4.11,<5", "numpy>=2.2,<2.3", "websockets>=15,<16", "av>=16,<17"]
 
 [build-system]
 requires = ["hatchling>=1.26,<2"]

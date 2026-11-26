@@ -14,6 +14,7 @@ from ivistek_platform.modules.detection.models import (
 )
 from ivistek_platform.modules.detection.plans import select_plan
 from ivistek_platform.modules.projects.models import BusinessError
+from ivistek_platform.modules.stations.models import SourceInput, StationConfigInput
 from ivistek_runtime.field import FieldCommand
 from pydantic import ValidationError
 from test_detection import dataset as dataset
@@ -118,7 +119,7 @@ def test_selected_model_snapshot_replay_and_configuration_atomicity(live):
             )
     configured[1] = configured[1].model_copy(update={"model_id": model_id})
     shutil.copyfile(
-        runtime.training.model_file(values.project_id.hex, values.plans[0].model_id.hex),
+        runtime.training.model_file(values.plans[0].project_id.hex, values.plans[0].model_id.hex),
         runtime.training.root / "models" / f"{model_id.hex}.pt",
     )
     app = repository.save(values.model_copy(update={"plans": configured}))
@@ -249,3 +250,222 @@ def test_single_plan_migration_preserves_history_and_is_repeatable(live):
             ).fetchone()[0]
             == history
         )
+
+
+def second_project_model(live):
+    """Independent project, dataset, categories and model, using the fake inference fixture."""
+    repository, runtime, _, _, values = live
+    original = values.plans[0]
+    project_id, dataset_id, model_id = uuid4(), uuid4(), uuid4()
+    with repository.db.connect(write=True) as connection:
+
+        def clone(table, identifier, changes):
+            row = dict(
+                connection.execute(f"SELECT * FROM {table} WHERE id=?", (identifier,)).fetchone()
+            )
+            row.update(changes)
+            connection.execute(
+                f"INSERT INTO {table} ({','.join(row)}) VALUES ({','.join('?' for _ in row)})",
+                tuple(row.values()),
+            )
+            return row
+
+        clone(
+            "projects",
+            original.project_id.hex,
+            {"id": project_id.hex, "name": "Detail", "name_key": "detail"},
+        )
+        old_model = connection.execute(
+            "SELECT * FROM model_versions WHERE id=?", (original.model_id.hex,)
+        ).fetchone()
+        clone(
+            "dataset_versions",
+            old_model["dataset_id"],
+            {
+                "id": dataset_id.hex,
+                "project_id": project_id.hex,
+                "base_version_id": None,
+                "request_id": uuid4().hex,
+            },
+        )
+        for row in connection.execute(
+            "SELECT * FROM dataset_categories WHERE version_id=?", (old_model["dataset_id"],)
+        ).fetchall():
+            category_id = uuid4().hex
+            clone(
+                "categories", row["category_id"], {"id": category_id, "project_id": project_id.hex}
+            )
+            snapshot = json.loads(row["snapshot_json"]) | {"id": category_id}
+            connection.execute(
+                "INSERT INTO dataset_categories VALUES (?,?,?,?)",
+                (dataset_id.hex, category_id, row["class_index"], json.dumps(snapshot)),
+            )
+        clone(
+            "training_tasks",
+            original.model_id.hex,
+            {
+                "id": model_id.hex,
+                "project_id": project_id.hex,
+                "dataset_id": dataset_id.hex,
+                "request_id": uuid4().hex,
+                "base_model_id": None,
+            },
+        )
+        clone(
+            "model_versions",
+            original.model_id.hex,
+            {
+                "id": model_id.hex,
+                "project_id": project_id.hex,
+                "dataset_id": dataset_id.hex,
+                "name": "Detail model",
+            },
+        )
+    shutil.copyfile(
+        runtime.training.model_file(original.project_id.hex, original.model_id.hex),
+        runtime.training.root / "models" / f"{model_id.hex}.pt",
+    )
+    return project_id, model_id
+
+
+def test_cross_project_field_handover_uses_selected_resources_and_categories(live, field):
+    repository, runtime, stations, heartbeat, values = live
+    gateway, _, _, app = field
+    project_id, model_id = second_project_model(live)
+    sources = [
+        SourceInput(
+            id=values.plans[0].source_id, name="Wide camera", kind="file", address="C:/wide.mp4"
+        ),
+        SourceInput(id=uuid4(), name="Detail camera", kind="file", address="C:/detail.mp4"),
+    ]
+    stations.configure(
+        values.station_id,
+        StationConfigInput(revision=1, request_id=uuid4(), name="Station", sources=sources),
+    )
+    heartbeat.applied_revision = 2
+    stations.heartbeat(heartbeat)
+    configured = plans(values)
+    configured[1] = configured[1].model_copy(
+        update={"project_id": project_id, "model_id": model_id, "source_id": sources[1].id}
+    )
+    saved = repository.save(
+        values.model_copy(
+            update={
+                "revision": 1,
+                "request_id": uuid4(),
+                "external_code": "VALVE_A",
+                "plans": configured,
+            }
+        ),
+        app["id"],
+    )
+    assert "project_id" not in saved and "project_id" not in saved["config"]
+    assert "source_id" not in saved["config"]
+    first_id, next_id = uuid4(), uuid4()
+    first = gateway.command(
+        command(live, first_id, inspection_item="appearance", attributes={"product_type": "A"})
+    )
+    second_request = command(
+        live, next_id, inspection_item="appearance", attributes={"product_type": "B"}
+    )
+    second = gateway.command(second_request)
+    previous = repository.get_session(first["session_id"])
+    selected = repository.get_session(second["session_id"])
+    assert previous["end_reason"] == "replaced"
+    assert selected["replaces_session_id"] == previous["id"]
+    assert selected["source_id"] == sources[1].id.hex
+    assert selected["context"]["project_id"] == project_id.hex
+    assert selected["context"]["model_id"] == model_id.hex
+    assert selected["context"]["categories"] != previous["context"]["categories"]
+    assert gateway.command(second_request)["session_id"] == selected["id"]
+    gateway.command(command(live, first_id, "stop"))
+    assert repository.get_session(selected["id"])["state"] == "loading"
+    with repository.db.connect() as connection:
+        row = repository.require_session(connection, selected["id"])
+    runtime.prepare(row)
+    with repository.db.connect() as connection:
+        assignments = runtime.assignments(
+            connection, stations.require(connection, values.station_id)
+        )
+    assert len(assignments) == 1 and assignments[0].source_id == sources[1].id.hex
+    assert publish(live, row) and runtime.evaluate(row)
+    result = runtime.latest(selected["id"])
+    assert result["source_id"] == sources[1].id.hex
+    assert result["detections"][0]["category_id"] in {
+        category["id"] for category in selected["context"]["categories"]
+    }
+
+
+def test_cross_project_validation_is_atomic_and_only_selected_project_blocks_start(live):
+    repository, _, _, _, values = live
+    project_id, model_id = second_project_model(live)
+    configured = plans(values)
+    configured[1] = configured[1].model_copy(
+        update={"project_id": project_id, "model_id": model_id}
+    )
+    app = repository.save(values.model_copy(update={"plans": configured}))
+    for change in [{"model_id": values.plans[0].model_id}, {"source_id": uuid4()}]:
+        with pytest.raises(BusinessError):
+            repository.save(
+                values.model_copy(
+                    update={
+                        "revision": 1,
+                        "request_id": uuid4(),
+                        "plans": [configured[0], configured[1].model_copy(update=change)],
+                    }
+                ),
+                app["id"],
+            )
+        assert repository.get(app["id"])["revision"] == 1
+    with repository.db.connect(write=True) as connection:
+        connection.execute("UPDATE projects SET archived=1 WHERE id=?", (project_id.hex,))
+    first = repository.start_session(
+        app["id"], StartInput(revision=1, request_id=uuid4(), plan_id="standard")
+    )
+    with pytest.raises(BusinessError):
+        repository.start_session(
+            app["id"],
+            StartInput(revision=1, request_id=uuid4(), plan_id="precision"),
+            replace_active=True,
+        )
+    assert repository.get_session(first["id"])["state"] == "loading"
+
+
+def test_resource_migration_preserves_sessions_and_revision_history(live):
+    repository, _, _, _, values = live
+    app = repository.save(values)
+    run = repository.start_session(app["id"], StartInput(revision=1, request_id=uuid4()))
+    config = app["config"]
+    old = json.loads(json.dumps(config))
+    for key in ("project_id", "project_name", "source_id", "source_name"):
+        old[key] = old["plans"][0].pop(key)
+    with repository.db.connect(write=True) as connection:
+        connection.execute(
+            "ALTER TABLE detection_apps ADD COLUMN project_id TEXT REFERENCES projects(id)"
+        )
+        connection.execute(
+            "UPDATE detection_apps SET project_id=?,config_json=? WHERE id=?",
+            (old["project_id"], json.dumps(old), app["id"]),
+        )
+        connection.execute(
+            "UPDATE detection_app_versions SET config_json=? WHERE app_id=?",
+            (json.dumps(old), app["id"]),
+        )
+        connection.execute("DELETE FROM schema_migrations WHERE version=19")
+    repository.db.migrate()
+    assert repository.get(app["id"])["config"] == config
+    assert repository.get_session(run["id"]) == run
+    repository.db.migrate()
+    with repository.db.connect() as connection:
+        assert (
+            json.loads(
+                connection.execute(
+                    "SELECT config_json FROM detection_app_versions WHERE app_id=?", (app["id"],)
+                ).fetchone()[0]
+            )
+            == old
+        )
+        assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+        assert "project_id" not in {
+            row["name"] for row in connection.execute("PRAGMA table_info(detection_apps)")
+        }

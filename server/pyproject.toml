@@ -12,7 +12,7 @@ inference = ["ivistek-inference[engine]", "torch==2.11.0", "torchvision==0.26.0"
 package = false
 
 [tool.uv.workspace]
-members = ["platform", "trainer", "inference", "plugins/sdk", "plugins/detection", "plugins/brake_valve", "plugins/quantity"]
+members = ["platform", "trainer", "inference", "plugins/sdk", "plugins/detection", "plugins/brake_valve", "plugins/quantity", "plugins/presence", "plugins/label"]
 
 [tool.uv.sources]
 ivistek-platform = { workspace = true }
@@ -20,6 +20,8 @@ ivistek-plugin-sdk = { workspace = true }
 ivistek-scene-detection = { workspace = true }
 ivistek-scene-brake-valve = { workspace = true }
 ivistek-scene-quantity = { workspace = true }
+ivistek-scene-presence = { workspace = true }
+ivistek-scene-label = { workspace = true }
 ivistek-trainer = { workspace = true }
 ivistek-inference = { workspace = true }
 ivistek-contracts = { path = "../shared/contracts", editable = true }
@@ -51,7 +53,7 @@ select = ["E", "F", "I", "UP", "B"]
 ignore = ["E501"]
 
 [tool.mypy]
-files = ["platform/src", "trainer/src", "inference/src", "plugins/sdk/src", "plugins/detection/src", "plugins/brake_valve/src", "plugins/quantity/src", "../shared/runtime/src", "../shared/tools"]
+files = ["platform/src", "trainer/src", "inference/src", "plugins/sdk/src", "plugins/detection/src", "plugins/brake_valve/src", "plugins/quantity/src", "plugins/presence/src", "plugins/label/src", "../shared/runtime/src", "../shared/tools"]
 python_version = "3.13"
 disallow_untyped_defs = true
 check_untyped_defs = true

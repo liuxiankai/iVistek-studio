@@ -176,7 +176,7 @@ onUnmounted(() => controller?.abort())
 
 <style scoped>
 :global(.app-dialog.validation-dialog) {
-  width: min(1200px, calc(100vw - 48px));
+  width: min(clamp(1200px, calc(100vw - 720px), 1840px), calc(100vw - 48px));
 }
 .validation-controls {
   display: flex;
@@ -196,7 +196,7 @@ onUnmounted(() => controller?.abort())
   margin-top: 12px;
 }
 .validation-box-list {
-  max-height: 470px;
+  max-height: var(--review-canvas-height);
   overflow: auto;
 }
 .validation-box-list h4 {
@@ -206,7 +206,7 @@ onUnmounted(() => controller?.abort())
   display: flex;
   gap: 8px;
   padding: 9px 0;
-  border-bottom: 1px solid #edf0f4;
+  border-bottom: 1px solid var(--border);
 }
 .validation-box-row strong {
   display: block;
@@ -214,6 +214,6 @@ onUnmounted(() => controller?.abort())
   overflow-wrap: anywhere;
 }
 .validation-box-row small {
-  color: #7c8696;
+  color: var(--muted);
 }
 </style>

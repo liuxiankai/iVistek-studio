@@ -303,12 +303,18 @@ class Training(rpc.TrainingServicer):
 
     def update_progress(self, job_id: str) -> None:
         path = self.store.directory(job_id) / "progress.json"
-        if path.exists():
+        try:
             progress = json.loads(path.read_text(encoding="utf-8"))
-            with self.store.lock:
-                job = self.store.get(job_id)
-                job.epoch, job.metrics = progress["epoch"], progress["metrics"]
-                self.store.save(job)
+        except (FileNotFoundError, PermissionError):
+            # Progress is telemetry: a concurrent atomic replacement must never kill
+            # the worker. The next poll reads the latest complete snapshot.
+            return
+        with self.store.lock:
+            job = self.store.get(job_id)
+            if (job.epoch, job.metrics) == (progress["epoch"], progress["metrics"]):
+                return
+            job.epoch, job.metrics = progress["epoch"], progress["metrics"]
+            self.store.save(job)
 
     def run(self) -> None:
         while not self.stop.is_set():

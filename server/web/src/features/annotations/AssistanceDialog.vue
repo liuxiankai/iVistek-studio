@@ -12,6 +12,8 @@ import {
   type Page,
 } from '../projects/api'
 import type { ModelVersion } from '../training/api'
+import ModelInputSizeHint from '../training/ModelInputSizeHint.vue'
+import { inputSizeOptions } from '../training/modelInputSize'
 import AnnotationCanvas from './AnnotationCanvas.vue'
 import { annotationPath, cloneDraft, type AnnotationDocument, type Box } from './api'
 
@@ -55,6 +57,9 @@ const chosen = computed(
 )
 const preview = computed(() => props.existing.concat(chosen.value))
 const options = computed(() => models.value.map((item) => ({ label: item.name, value: item.id })))
+const modelTrainingSize = computed(
+  () => models.value.find((item) => item.id === model.value)?.image_size,
+)
 const untrained = computed(() =>
   props.categories
     .filter((c) => result.value?.untrained_category_ids.includes(c.id))
@@ -223,7 +228,7 @@ onUnmounted(() => {
         <NFormItem label="输入尺寸"
           ><NSelect
             v-model:value="imageSize"
-            :options="[320, 640, 960, 1280].map((value) => ({ label: String(value), value }))"
+            :options="inputSizeOptions(modelTrainingSize)"
             :disabled="generating || applying"
             aria-label="辅助标注输入尺寸"
         /></NFormItem>
@@ -242,6 +247,12 @@ onUnmounted(() => {
       <NAlert v-if="modelError" type="error" :show-icon="false"
         >{{ modelError }} <NButton size="small" @click="loadModels">重试读取模型</NButton></NAlert
       >
+      <ModelInputSizeHint
+        :training-size="modelTrainingSize"
+        :current-size="imageSize"
+        :disabled="generating || applying"
+        @apply="imageSize = $event"
+      />
       <NButton
         v-if="models.length < total"
         size="small"
@@ -366,7 +377,7 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  border: 1px solid #e3e8ef;
+  border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 12px;
 }

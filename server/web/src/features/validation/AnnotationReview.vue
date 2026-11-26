@@ -151,8 +151,8 @@ onUnmounted(() => controller.abort())
 </template>
 <style scoped>
 .annotation-review {
-  background: #f5f8ff;
-  border: 1px solid #dce6f7;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
   border-radius: 8px;
   padding: 12px 16px;
   margin-bottom: 12px;
@@ -169,6 +169,6 @@ onUnmounted(() => controller.abort())
 .annotation-review p {
   font-size: 12px;
   margin: 8px 0;
-  color: #617086;
+  color: var(--muted);
 }
 </style>

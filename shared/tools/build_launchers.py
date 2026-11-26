@@ -60,8 +60,10 @@ def stage_launchers(directory: Path, roles: list[str], output: Path) -> None:
     if not roles or not set(roles) <= ROLES:
         raise ValueError("Unsupported executable roles")
     artifact = compile_launcher(output)
-    for role in roles:
-        shutil.copy2(artifact, directory / f"{role}.exe")
+    side = "station" if roles == ["station"] else "server"
+    if "station" in roles and side != "station":
+        raise ValueError("Server and station cannot share an entry point")
+    shutil.copy2(artifact, directory / f"iVistek-{side}.exe")
 
 
 def main() -> int:

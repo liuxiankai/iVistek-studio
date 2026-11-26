@@ -29,3 +29,39 @@ class FieldMetrics(BaseModel):
     last_elapsed_ms: float = Field(default=0, ge=0, le=60000, allow_inf_nan=False)
     last_reply_code: int = Field(default=0, ge=0, le=599)
     last_delivery_at: float = Field(default=0, ge=0, allow_inf_nan=False)
+
+
+# Full replies are retained only once. Log entries have bounded, truncated payloads.
+MAX_LIVE_REPORT = 768 * 1024
+
+
+class LiveControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    connection_id: UUID
+    transport: Literal["controller", "twin"]
+    lease_seconds: float = Field(ge=0, le=15, allow_inf_nan=False)
+
+
+class LiveEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sequence: int = Field(ge=1)
+    at: float = Field(ge=0, allow_inf_nan=False)
+    direction: Literal["sent", "received", "system"]
+    kind: str = Field(max_length=40)
+    request_id: str = Field(default="", max_length=36)
+    payload: str = Field(default="", max_length=2048)
+    truncated: bool = False
+
+
+class LiveReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    connection_id: UUID
+    transport: Literal["controller", "twin"]
+    state: Literal["connecting", "connected", "disconnected", "error"] = "connecting"
+    error_code: str = Field(default="", max_length=40)
+    sent: int = Field(default=0, ge=0)
+    received: int = Field(default=0, ge=0)
+    last_received_at: float = Field(default=0, ge=0, allow_inf_nan=False)
+    request_id: str = Field(default="", max_length=36)
+    reply_json: str = Field(default="{}", max_length=512 * 1024)
+    events: list[LiveEvent] = Field(default_factory=list, max_length=40)

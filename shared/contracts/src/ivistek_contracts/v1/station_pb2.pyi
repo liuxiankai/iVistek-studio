@@ -55,7 +55,7 @@ class SourceStatus(_message.Message):
     def __init__(self, source_id: _Optional[str] = ..., state: _Optional[str] = ..., error_code: _Optional[str] = ..., width: _Optional[int] = ..., height: _Optional[int] = ...) -> None: ...
 
 class StationHeartbeat(_message.Message):
-    __slots__ = ("identity", "hostname", "os", "agent_version", "protocol_major", "applied_revision", "sources", "config_error", "detection_statuses", "detection_protocol", "field_protocol", "field_revision", "field_state", "field_error", "diagnostic_protocol", "field_metrics_json", "diagnostic_report")
+    __slots__ = ("identity", "hostname", "os", "agent_version", "protocol_major", "applied_revision", "sources", "config_error", "detection_statuses", "detection_protocol", "field_protocol", "field_revision", "field_state", "field_error", "diagnostic_protocol", "field_metrics_json", "diagnostic_report", "diagnostic_live_json")
     IDENTITY_FIELD_NUMBER: _ClassVar[int]
     HOSTNAME_FIELD_NUMBER: _ClassVar[int]
     OS_FIELD_NUMBER: _ClassVar[int]
@@ -73,6 +73,7 @@ class StationHeartbeat(_message.Message):
     DIAGNOSTIC_PROTOCOL_FIELD_NUMBER: _ClassVar[int]
     FIELD_METRICS_JSON_FIELD_NUMBER: _ClassVar[int]
     DIAGNOSTIC_REPORT_FIELD_NUMBER: _ClassVar[int]
+    DIAGNOSTIC_LIVE_JSON_FIELD_NUMBER: _ClassVar[int]
     identity: StationIdentity
     hostname: str
     os: str
@@ -90,7 +91,8 @@ class StationHeartbeat(_message.Message):
     diagnostic_protocol: int
     field_metrics_json: str
     diagnostic_report: DiagnosticReport
-    def __init__(self, identity: _Optional[_Union[StationIdentity, _Mapping]] = ..., hostname: _Optional[str] = ..., os: _Optional[str] = ..., agent_version: _Optional[str] = ..., protocol_major: _Optional[int] = ..., applied_revision: _Optional[int] = ..., sources: _Optional[_Iterable[_Union[SourceStatus, _Mapping]]] = ..., config_error: _Optional[str] = ..., detection_statuses: _Optional[_Iterable[_Union[DetectionCaptureStatus, _Mapping]]] = ..., detection_protocol: _Optional[int] = ..., field_protocol: _Optional[int] = ..., field_revision: _Optional[int] = ..., field_state: _Optional[str] = ..., field_error: _Optional[str] = ..., diagnostic_protocol: _Optional[int] = ..., field_metrics_json: _Optional[str] = ..., diagnostic_report: _Optional[_Union[DiagnosticReport, _Mapping]] = ...) -> None: ...
+    diagnostic_live_json: str
+    def __init__(self, identity: _Optional[_Union[StationIdentity, _Mapping]] = ..., hostname: _Optional[str] = ..., os: _Optional[str] = ..., agent_version: _Optional[str] = ..., protocol_major: _Optional[int] = ..., applied_revision: _Optional[int] = ..., sources: _Optional[_Iterable[_Union[SourceStatus, _Mapping]]] = ..., config_error: _Optional[str] = ..., detection_statuses: _Optional[_Iterable[_Union[DetectionCaptureStatus, _Mapping]]] = ..., detection_protocol: _Optional[int] = ..., field_protocol: _Optional[int] = ..., field_revision: _Optional[int] = ..., field_state: _Optional[str] = ..., field_error: _Optional[str] = ..., diagnostic_protocol: _Optional[int] = ..., field_metrics_json: _Optional[str] = ..., diagnostic_report: _Optional[_Union[DiagnosticReport, _Mapping]] = ..., diagnostic_live_json: _Optional[str] = ...) -> None: ...
 
 class DetectionCapture(_message.Message):
     __slots__ = ("session_id", "source_id", "fps", "width")
@@ -113,7 +115,7 @@ class DetectionCaptureStatus(_message.Message):
     def __init__(self, session_id: _Optional[str] = ..., status: _Optional[_Union[SourceStatus, _Mapping]] = ...) -> None: ...
 
 class StationAssignment(_message.Message):
-    __slots__ = ("protocol_major", "revision", "enabled", "sources", "preview_sources", "preview_lease_seconds", "detection_captures", "field_revision", "field_config_json", "diagnostic_task", "video_sources")
+    __slots__ = ("protocol_major", "revision", "enabled", "sources", "preview_sources", "preview_lease_seconds", "detection_captures", "field_revision", "field_config_json", "diagnostic_task", "video_sources", "diagnostic_live_json")
     PROTOCOL_MAJOR_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     ENABLED_FIELD_NUMBER: _ClassVar[int]
@@ -125,6 +127,7 @@ class StationAssignment(_message.Message):
     FIELD_CONFIG_JSON_FIELD_NUMBER: _ClassVar[int]
     DIAGNOSTIC_TASK_FIELD_NUMBER: _ClassVar[int]
     VIDEO_SOURCES_FIELD_NUMBER: _ClassVar[int]
+    DIAGNOSTIC_LIVE_JSON_FIELD_NUMBER: _ClassVar[int]
     protocol_major: int
     revision: int
     enabled: bool
@@ -136,21 +139,24 @@ class StationAssignment(_message.Message):
     field_config_json: str
     diagnostic_task: DiagnosticTask
     video_sources: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, protocol_major: _Optional[int] = ..., revision: _Optional[int] = ..., enabled: bool = ..., sources: _Optional[_Iterable[_Union[VideoSource, _Mapping]]] = ..., preview_sources: _Optional[_Iterable[str]] = ..., preview_lease_seconds: _Optional[int] = ..., detection_captures: _Optional[_Iterable[_Union[DetectionCapture, _Mapping]]] = ..., field_revision: _Optional[int] = ..., field_config_json: _Optional[str] = ..., diagnostic_task: _Optional[_Union[DiagnosticTask, _Mapping]] = ..., video_sources: _Optional[_Iterable[str]] = ...) -> None: ...
+    diagnostic_live_json: str
+    def __init__(self, protocol_major: _Optional[int] = ..., revision: _Optional[int] = ..., enabled: bool = ..., sources: _Optional[_Iterable[_Union[VideoSource, _Mapping]]] = ..., preview_sources: _Optional[_Iterable[str]] = ..., preview_lease_seconds: _Optional[int] = ..., detection_captures: _Optional[_Iterable[_Union[DetectionCapture, _Mapping]]] = ..., field_revision: _Optional[int] = ..., field_config_json: _Optional[str] = ..., diagnostic_task: _Optional[_Union[DiagnosticTask, _Mapping]] = ..., video_sources: _Optional[_Iterable[str]] = ..., diagnostic_live_json: _Optional[str] = ...) -> None: ...
 
 class DiagnosticTask(_message.Message):
-    __slots__ = ("id", "field_revision", "transport", "command_json", "expires_at")
+    __slots__ = ("id", "field_revision", "transport", "command_json", "expires_at", "connection_id")
     ID_FIELD_NUMBER: _ClassVar[int]
     FIELD_REVISION_FIELD_NUMBER: _ClassVar[int]
     TRANSPORT_FIELD_NUMBER: _ClassVar[int]
     COMMAND_JSON_FIELD_NUMBER: _ClassVar[int]
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    CONNECTION_ID_FIELD_NUMBER: _ClassVar[int]
     id: str
     field_revision: int
     transport: str
     command_json: str
     expires_at: float
-    def __init__(self, id: _Optional[str] = ..., field_revision: _Optional[int] = ..., transport: _Optional[str] = ..., command_json: _Optional[str] = ..., expires_at: _Optional[float] = ...) -> None: ...
+    connection_id: str
+    def __init__(self, id: _Optional[str] = ..., field_revision: _Optional[int] = ..., transport: _Optional[str] = ..., command_json: _Optional[str] = ..., expires_at: _Optional[float] = ..., connection_id: _Optional[str] = ...) -> None: ...
 
 class DiagnosticReport(_message.Message):
     __slots__ = ("id", "error_code", "reply_json", "elapsed_ms")

@@ -531,8 +531,8 @@ onBeforeRouteUpdate(() => !busy.value)
   position: absolute;
   z-index: 3;
   pointer-events: none;
-  border: 1px solid #3468db;
-  background: #3468db20;
+  border: 1px solid var(--accent);
+  background: var(--selection-fill);
 }
 .image-selection-help {
   margin: -4px 0 14px;
@@ -553,8 +553,8 @@ onBeforeRouteUpdate(() => !busy.value)
   position: relative;
 }
 .image-card.is-selected {
-  border-color: var(--primary, #3468db);
-  box-shadow: 0 0 0 1px #3468db;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .image-selection {
   position: absolute;
@@ -563,9 +563,9 @@ onBeforeRouteUpdate(() => !busy.value)
   left: 8px;
   display: flex;
   padding: 5px;
-  background: white;
+  background: var(--surface);
   border-radius: 4px;
-  box-shadow: 0 1px 5px #0002;
+  box-shadow: var(--shadow-panel);
 }
 .image-removal-list {
   max-height: 260px;

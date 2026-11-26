@@ -8,6 +8,7 @@ import threading
 import zipfile
 from collections.abc import Callable, Iterator
 from typing import BinaryIO, cast
+from uuid import uuid4
 
 from PIL import Image, ImageOps
 
@@ -38,8 +39,9 @@ class DatasetExport:
         except BaseException:
             self.slot.release()
             raise
+        operation_id = uuid4().hex
         try:
-            with self.datasets.db.connect() as connection:
+            with self.datasets.db.connect(write=True) as connection:
                 version = self.datasets.summary(
                     self.datasets.require_version(connection, project_id, version_id)
                 )
@@ -51,9 +53,13 @@ class DatasetExport:
                     )
                 ]
                 rows = connection.execute(
-                    "SELECT split,snapshot_json FROM dataset_images WHERE version_id=? ORDER BY image_id",
+                    "SELECT image_id,split,snapshot_json FROM dataset_images WHERE version_id=? ORDER BY image_id",
                     (version_id,),
                 ).fetchall()
+                connection.executemany(
+                    "INSERT INTO image_references VALUES (?,'dataset-export',?)",
+                    [(row["image_id"], operation_id) for row in rows],
+                )
             indices = {item.id: item.class_index for item in categories}
             total_size = 0
             with zipfile.ZipFile(
@@ -139,7 +145,14 @@ class DatasetExport:
             archive.close()
             raise
         finally:
-            self.slot.release()
+            try:
+                with self.datasets.db.connect(write=True) as connection:
+                    connection.execute(
+                        "DELETE FROM image_references WHERE owner_type='dataset-export' AND owner_id=?",
+                        (operation_id,),
+                    )
+            finally:
+                self.slot.release()
 
     @staticmethod
     def write_normalized(

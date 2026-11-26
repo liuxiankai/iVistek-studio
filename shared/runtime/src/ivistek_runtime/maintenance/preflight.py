@@ -29,7 +29,13 @@ class Check:
         return asdict(self)
 
 
-def check(config: Deployment, project: Path, *, connections: bool = False) -> list[Check]:
+def check(
+    config: Deployment,
+    project: Path,
+    *,
+    connections: bool = False,
+    native_runtime: Path | None = None,
+) -> list[Check]:
     results: list[Check] = []
     temporary_credentials = not config.remotes and all(
         not item.endpoint.tls for item in config.nodes.values()
@@ -75,6 +81,8 @@ def check(config: Deployment, project: Path, *, connections: bool = False) -> li
         binary = (
             project / side / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         )
+        if native_runtime is not None:
+            binary = native_runtime / ("python.exe" if os.name == "nt" else "python")
         results.append(
             Check(
                 f"{side} Python 环境",

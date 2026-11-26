@@ -1,8 +1,28 @@
 """One interpretation for live output, field clients and historical records."""
 
+import json
 from collections.abc import Mapping
 
+from ivistek_plugin_sdk import EndVerdict
+
 from .models import ACTIVE
+
+
+def final_result(
+    result: Mapping[str, object], candidate: EndVerdict, stamp: str
+) -> dict[str, object]:
+    """Build a bounded end summary from an accepted observation, without inventing a frame."""
+    scene = result.get("scene")
+    if not isinstance(scene, dict):
+        raise ValueError("End candidate requires an observation")
+    final = dict(result)
+    final["scene"] = {**candidate.model_dump(), "terminal": True, "counts": scene["counts"]}
+    final.update(result_basis="session_end", finalized_at=stamp, detections=[])
+    final.pop("jpeg_base64", None)
+    final["judgment"] = judgment("completed", final)
+    if len(json.dumps(final, ensure_ascii=False, allow_nan=False).encode()) > 256 * 1024:
+        raise ValueError("Final result exceeds size bound")
+    return final
 
 
 def judgment(

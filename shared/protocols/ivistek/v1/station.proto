@@ -16,7 +16,7 @@ message StationIdentity {
 message VideoSource {
   string id = 1;
   string name = 2;
-  string kind = 3; // file | rtsp
+  string kind = 3; // file | rtsp | image (still image repeated through capture pipeline)
   string address = 4;
   string username = 5;
   string password = 6;
@@ -50,6 +50,7 @@ message StationHeartbeat {
   uint32 diagnostic_protocol = 15;
   string field_metrics_json = 16;
   DiagnosticReport diagnostic_report = 17;
+  string diagnostic_live_json = 18; // bounded real field-client telemetry; never credentials/images
 }
 message DetectionCapture {
   string session_id = 1;
@@ -73,6 +74,7 @@ message StationAssignment {
   string field_config_json = 9;
   DiagnosticTask diagnostic_task = 10;
   repeated string video_sources = 11; // browser video demand, independent of JPEG snapshots
+  string diagnostic_live_json = 12; // leased test connection, independent of detection lifetime
 }
 message DiagnosticTask {
   string id = 1;
@@ -80,6 +82,7 @@ message DiagnosticTask {
   string transport = 3; // controller | twin
   string command_json = 4;
   double expires_at = 5;
+  string connection_id = 6; // empty only for legacy one-shot commissioning
 }
 message DiagnosticReport {
   string id = 1;

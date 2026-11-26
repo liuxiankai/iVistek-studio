@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>连接平台 · iVistek 工位端</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><span class="brand">iVistek Studio</span><span class="badge">工位端</span></header>
+  <main>
+    <div class="heading"><p class="eyebrow">首次连接</p><h1>连接你的平台</h1>
+      <p>连接一次，之后直接启动。视频源、现场通信和检测应用统一在平台页面配置。</p></div>
+    <div id="feedback" role="alert" hidden></div>
+    <form id="settings">
+      <fieldset id="fields" disabled>
+        <section>
+          <div class="section-heading"><span class="number">1</span><div><h2>选择连接方式</h2><p>同一台电脑可自动读取当前账户启动的平台连接信息。</p></div></div>
+          <div class="connection-options">
+            <label><input type="radio" name="method" value="local" checked />连接本机平台</label>
+            <label><input type="radio" name="method" value="code" />使用配对码</label>
+            <label id="saved-option" hidden><input type="radio" name="method" value="saved" />使用已保存连接</label>
+          </div>
+          <p id="local-note">先启动 iVistek-server.exe，再点击下方“连接并启动”。</p>
+          <div class="grid" id="code-fields" hidden>
+            <label>平台连接地址<input name="platform_address" aria-label="平台连接地址" maxlength="300" required autocomplete="off" /><small>平台“工位管理 → 接入工位”中显示的连接地址。</small></label>
+            <label>配对码<input name="code" aria-label="配对码" maxlength="64" autocomplete="off" /><small>在服务端生成，5 分钟内有效，仅可使用一次。</small></label>
+          </div>
+          <details id="advanced"><summary>连接参数与远程证书</summary>
+            <div class="grid">
+              <label>工位编号<input name="station_id" aria-label="工位编号" required maxlength="80" pattern="[a-zA-Z0-9_.-]{1,80}" /><small>已自动生成；使用远程证书时须与证书身份一致。</small></label>
+              <label>平台编号<input name="platform_id" aria-label="平台编号" required maxlength="80" pattern="[a-zA-Z0-9_.-]{1,80}" /></label>
+              <label>工位监听地址<input name="local_address" required maxlength="300" /></label>
+              <label>工位数据目录<input name="data_dir" readonly required /></label>
+            </div>
+            <label class="checkbox"><input name="tls" type="checkbox" />使用证书连接（跨电脑必须启用）</label>
+            <div id="tls-fields" class="grid" hidden>
+              <label>CA 证书路径<input name="ca" maxlength="2048" /></label>
+              <label>工位证书路径<input name="certificate" maxlength="2048" /></label>
+              <label class="full">工位私钥路径<input name="key" maxlength="2048" /></label>
+            </div>
+            <p class="note">跨电脑接入需先由部署人员配置双方证书和服务端监听地址。配对码不会替代证书。</p>
+          </details>
+        </section>
+      </fieldset>
+      <section>
+        <div class="section-heading"><span class="number">2</span><div><h2>连接并启动</h2><p>验证成功后自动保存到本机，连接密钥不会保存在浏览器里。</p></div></div>
+        <div id="status" role="status">正在读取连接设置…</div>
+        <div class="actions"><button type="button" id="test" disabled>测试连接</button><button type="submit" id="start" class="primary" disabled>连接并启动</button></div>
+        <p class="note">关闭此页面不会停止工位。请保持启动窗口运行，按 Ctrl+C 可停止工位。</p>
+      </section>
+    </form>
+    <footer>配置文件：<span id="config-path">—</span></footer>
+  </main>
+</body>
+</html>

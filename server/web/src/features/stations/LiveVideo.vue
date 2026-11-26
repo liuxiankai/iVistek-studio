@@ -103,9 +103,11 @@ onUnmounted(() => {
 </template>
 <style scoped>
 .preview-screen {
-  background: #18212f;
+  background: var(--media-bg);
+  width: 100%;
+  min-width: 0;
   aspect-ratio: 16/9;
-  max-height: 540px;
+  max-height: var(--preview-max-height);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -121,13 +123,13 @@ video {
   align-items: center;
   flex-direction: column;
   gap: 12px;
-  color: #b1bfce;
+  color: var(--media-muted);
   padding: 24px;
   text-align: center;
 }
 .preview-placeholder strong {
   font-size: 15px;
-  color: #e1e8f0;
+  color: var(--media-text);
   font-weight: 500;
 }
 .preview-placeholder span {

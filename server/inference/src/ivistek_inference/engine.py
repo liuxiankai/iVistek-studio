@@ -69,6 +69,8 @@ def worker(pipe: Pipe) -> None:
                         pixels,
                         conf=spec.confidence,
                         imgsz=spec.image_size,
+                        # Deployment contract: centered 114-gray square, also for PT.
+                        rect=False,
                         device=device,
                         iou=0.7,
                         max_det=1000,

@@ -5,6 +5,8 @@ export function planInput(plan: PlanInput): PlanInput {
   const {
     id,
     name,
+    project_id,
+    source_id,
     inspection_item,
     match,
     model_id,
@@ -17,6 +19,8 @@ export function planInput(plan: PlanInput): PlanInput {
   return {
     id,
     name,
+    project_id,
+    source_id,
     inspection_item,
     match,
     model_id,
@@ -32,6 +36,8 @@ export function newPlan(plugins: Plugin[], index: number): PlanInput {
   return {
     id: crypto.randomUUID().replaceAll('-', ''),
     name: `方案 ${index}`,
+    project_id: '',
+    source_id: '',
     inspection_item: `item_${index}`,
     match: {},
     model_id: '',

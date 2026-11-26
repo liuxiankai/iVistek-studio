@@ -29,6 +29,9 @@ class Action(Config):
 
 
 class Setup:
+    assets = ASSETS
+    asset_names: dict[str, str] = {}
+
     def __init__(self, path: Path) -> None:
         self.path = path.resolve()
         self.base = read(self.path)
@@ -156,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             "/style.css": ("style.css", "text/css; charset=utf-8"),
         }
         if asset := assets.get(self.path):
-            self.reply(200, (ASSETS / asset[0]).read_bytes(), asset[1])
+            name = self.server.setup.asset_names.get(asset[0], asset[0])
+            self.reply(200, (self.server.setup.assets / name).read_bytes(), asset[1])
         else:
             self.json(404, {"message": "页面不存在。"})
 

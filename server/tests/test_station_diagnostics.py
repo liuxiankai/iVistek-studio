@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from ivistek_contracts.v1 import station_pb2 as pb
 from ivistek_platform.modules.projects.models import BusinessError
+from ivistek_platform.modules.stations.diagnostic_live import LiveInput
 from ivistek_platform.modules.stations.diagnostics import DiagnosticInput
 from ivistek_runtime.field import FieldCommand
 from pydantic import ValidationError
@@ -28,6 +29,113 @@ from test_stations import wait_until
 
 live, field, bridge = live_fixture, field_fixture, bridge_fixture
 certificates = certificates_fixture
+
+
+@pytest.mark.parametrize("transport", ["controller", "twin"])
+def test_persistent_field_connection_receives_updates_and_disconnect_does_not_stop(
+    diagnostics, field, live, bridge, transport
+):
+    module = importlib.import_module("ivistek_station.diagnostics")
+    station_id = live[3].identity.station_id
+    live[3].diagnostic_protocol = 2
+    live[2].heartbeat(live[3])
+    worker = module.Commissioning(bridge.node.model_copy(update={"service_id": station_id}))
+    owner = LiveInput(connection_id=uuid4(), action="connect", transport=transport)
+    diagnostics.connection(station_id, owner)
+
+    def pump():
+        report = worker.report()
+        if report:
+            live[3].diagnostic_report.CopyFrom(report)
+        live[3].diagnostic_live_json = worker.live.json()
+        assignment = live[2].heartbeat(live[3])
+        worker.live.apply(assignment.diagnostic_live_json, 1, bridge.desired[1])
+        worker.apply(assignment.diagnostic_task, 1, bridge.desired[1])
+        return diagnostics.snapshot(station_id)
+
+    try:
+        wait_until(lambda: pump()["live"]["state"] == "connected")
+        with pytest.raises(BusinessError, match="另一个联调窗口"):
+            diagnostics.connection(station_id, owner.model_copy(update={"connection_id": uuid4()}))
+        request_id = uuid4()
+        if transport == "twin":
+            field[0].command(command(live, request_id))
+        values = operation(
+            request_id, "start" if transport == "controller" else "subscribe", transport
+        )
+        values.connection_id = owner.connection_id
+        values.command.include_image = transport == "twin"
+        job = diagnostics.create(station_id, values)
+        receipt = wait_until(lambda: (s := pump())["jobs"][0]["state"] == "succeeded" and s)
+        session_id = receipt["jobs"][0]["reply"]["session_id"]
+        assert receipt["jobs"][0]["id"] == job["id"]
+        with live[0].db.connect() as connection:
+            row = live[0].require_session(connection, session_id)
+        live[1].prepare(row)
+        assert publish(live, row) and live[1].evaluate(row)
+        wait_until(lambda: pump()["live"]["reply"].get("valid"))
+        assert publish(live, row, sequence=2) and live[1].evaluate(row)
+        snapshot = wait_until(
+            lambda: (s := pump())["live"]["reply"].get("result", {}).get("sequence") == 2 and s
+        )
+        assert snapshot["live"]["received"] >= 3
+        assert snapshot["live"]["sent"] == 1  # updates came from the same subscription
+        assert snapshot["live"]["request_id"] == request_id.hex
+        assert snapshot["live"]["reply"]["station_id"] == station_id
+        if transport == "twin":
+            assert snapshot["live"]["reply"]["image_receipt"]["received"]
+        assert "jpeg_base64" not in json.dumps(snapshot["live"])
+        assert field[2].token not in json.dumps(snapshot)
+        # Another client replaces the product. This subscription stays on the old request.
+        newer = field[0].command(command(live, uuid4()))
+        ended = wait_until(lambda: (s := pump())["live"]["reply"].get("terminal") and s)
+        assert ended["live"]["request_id"] == request_id.hex
+        assert ended["live"]["reply"]["session_id"] == session_id
+        diagnostics.connection(station_id, owner.model_copy(update={"action": "disconnect"}))
+        pump()
+        wait_until(lambda: json.loads(worker.live.json())["state"] == "disconnected")
+        assert live[0].get_session(newer["session_id"])["state"] == "loading"
+        with pytest.raises(BusinessError):
+            diagnostics.connection(station_id, owner.model_copy(update={"action": "renew"}))
+        with pytest.raises(BusinessError):
+            diagnostics.create(
+                station_id,
+                operation(request_id).model_copy(update={"connection_id": owner.connection_id}),
+            )
+    finally:
+        worker.close()
+
+
+def test_live_lease_expiry_and_late_report_cannot_reopen_connection(diagnostics, field, live):
+    from ivistek_runtime.diagnostics import LiveReport
+
+    station_id = live[3].identity.station_id
+    live[3].diagnostic_protocol = 2
+    live[2].heartbeat(live[3])
+    owner = LiveInput(connection_id=uuid4(), action="connect")
+    diagnostics.connection(station_id, owner)
+    lease = diagnostics.live.leases[station_id]
+    live[3].diagnostic_live_json = LiveReport(
+        connection_id=owner.connection_id, transport="controller", state="connected"
+    ).model_dump_json()
+    live[2].heartbeat(live[3])
+    pending = diagnostics.create(
+        station_id, operation().model_copy(update={"connection_id": owner.connection_id})
+    )
+    diagnostics.connection(station_id, owner.model_copy(update={"action": "disconnect"}))
+    assert diagnostics.snapshot(station_id)["jobs"][0]["id"] == pending["id"]
+    assert diagnostics.snapshot(station_id)["jobs"][0]["state"] == "failed"
+    assert not live[2].heartbeat(live[3]).diagnostic_live_json
+    assert diagnostics.snapshot(station_id)["live"]["state"] == "disconnected"
+    # A closed id cannot silently reconnect, even if the browser retries.
+    with pytest.raises(BusinessError):
+        diagnostics.connection(station_id, owner)
+    new_owner = owner.model_copy(update={"connection_id": uuid4()})
+    diagnostics.connection(station_id, new_owner)
+    lease = diagnostics.live.leases[station_id]
+    lease.deadline = 0
+    assert not live[2].heartbeat(live[3]).diagnostic_live_json
+    assert diagnostics.snapshot(station_id)["live"]["state"] == "disconnected"
 
 
 @pytest.fixture

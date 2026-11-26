@@ -66,6 +66,10 @@ def worker(pipe: Connection) -> None:
             if message["operation"] != "evaluate":
                 raise ValueError("Unknown plugin operation")
             observation = Observation.model_validate(message["observation"])
+            if observation.task not in plugin.tasks or (
+                (observation.image_base64 is not None) != (plugin.capabilities.inputs == ("image",))
+            ):
+                raise ValueError("Observation does not match plugin capabilities")
             result = (
                 SceneResult.model_validate(scene.evaluate(observation)).model_dump_json().encode()
             )
@@ -217,9 +221,19 @@ class SceneProcess:
             finally:
                 with self.lock:
                     if self.process.pid is not None:
+                        # A finish reply precedes interpreter shutdown. Give normal exits
+                        # a short grace period before terminating, particularly on Windows.
+                        self.process.join(0.25)
                         if self.process.is_alive():
                             self.process.kill()
                         self.process.join(5)
+                        # A bounded join can time out; closing a live Process raises and
+                        # interrupts finalization of otherwise completed detections.
+                        if self.process.is_alive():
+                            self.process.kill()
+                            self.process.join(5)
+                        if self.process.is_alive():
+                            raise PluginError("插件进程退出超时，尚未完成资源清理")
                         self.process.close()
                     self.pipe.close()
                     self.closed = True

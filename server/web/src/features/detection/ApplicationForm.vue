@@ -14,7 +14,7 @@ import AppDialog from '../../components/AppDialog.vue'
 import PagePagination from '../../components/PagePagination.vue'
 import { message, request } from '../../lib/http'
 import { maxVideoFps, videoWidthOptions } from '../../lib/video'
-import type { Page, Project } from '../projects/api'
+import type { Page } from '../projects/api'
 import type { Station } from '../stations/api'
 import type { Application, ApplicationInput, Plugin } from './api'
 import PlanEditor from './PlanEditor.vue'
@@ -26,16 +26,14 @@ const config = props.application?.config
 const values = reactive<ApplicationInput>({
   name: config?.name ?? '',
   plans: config ? JSON.parse(JSON.stringify(config.plans.map(planInput))) : [],
-  external_code: config?.external_code ?? '',
-  project_id: config?.project_id ?? '',
+  external_code:
+    config?.external_code ?? `app_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`,
   station_id: config?.station_id ?? '',
-  source_id: config?.source_id ?? '',
   capture_fps: config?.capture_fps ?? 5,
   capture_width: config?.capture_width ?? 1280,
   duration_seconds: config?.duration_seconds ?? 300,
 })
-const projects = ref<Project[]>([]),
-  stations = ref<Station[]>([]),
+const stations = ref<Station[]>([]),
   plugins = ref<Plugin[]>([])
 const selectedPlan = ref(config?.plans[0]?.id ?? '')
 const initialized = ref(false)
@@ -47,6 +45,7 @@ function addPlan() {
   let index = values.plans.length + 1
   while (values.plans.some((plan) => plan.inspection_item === `item_${index}`)) index++
   const plan = newPlan(plugins.value, index)
+  plan.source_id = values.plans.find((item) => item.id === selectedPlan.value)?.source_id ?? ''
   values.plans.push(plan)
   selectedPlan.value = plan.id
 }
@@ -68,18 +67,6 @@ function signal(key: string) {
   const controller = new AbortController()
   controllers.set(key, controller)
   return controller.signal
-}
-async function loadProjects(search = '') {
-  const current = signal('projects')
-  try {
-    const result = await request<Page<Project>>(
-      `/projects?archived=false&page=1&page_size=50&search=${encodeURIComponent(search)}`,
-      { signal: current },
-    )
-    if (!current.aborted) projects.value = result.items
-  } catch (cause) {
-    if (!current.aborted) error.value = message(cause)
-  }
 }
 async function loadStations() {
   const current = signal('stations')
@@ -113,7 +100,6 @@ async function initialize() {
   error.value = ''
   const current = signal('plugins')
   await Promise.all([
-    loadProjects(),
     loadStations(),
     loadSource(),
     (async () => {
@@ -130,20 +116,12 @@ async function initialize() {
   ])
   if (!current.aborted) loading.value = false
 }
-function projectChanged(value: string) {
-  values.project_id = value
-}
 function stationChanged(value: string) {
+  if (values.station_id === value) return
   values.station_id = value
-  values.source_id = ''
+  values.plans.forEach((plan) => (plan.source_id = ''))
   void loadSource()
 }
-const projectOptions = computed(() => [
-  ...(config && !projects.value.some((item) => item.id === config.project_id)
-    ? [{ label: config.project_name, value: config.project_id }]
-    : []),
-  ...projects.value.map((item) => ({ label: item.name, value: item.id })),
-])
 const stationOptions = computed(() => [
   ...(config && !stations.value.some((item) => item.id === config.station_id)
     ? [{ label: config.station_name, value: config.station_id }]
@@ -157,9 +135,7 @@ const ready = computed(
   () =>
     !loading.value &&
     values.name.trim() &&
-    values.project_id &&
     values.station_id &&
-    values.source_id &&
     values.plans.length > 0 &&
     !routesError.value &&
     values.plans.every((plan) => planValidity[plan.id]),
@@ -218,40 +194,28 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
             placeholder="例如：装配工位目标检测"
             :input-props="{ 'aria-label': '应用名称', autofocus: true }"
         /></NFormItem>
-        <NFormItem label="上位机检测指令码（可选）">
-          <div class="field-stack">
-            <NInput
-              v-model:value="values.external_code"
-              :maxlength="60"
-              placeholder="例如 LINE_A"
-              :input-props="{ 'aria-label': '上位机检测指令码' }"
-            />
-            <small
-              >使用英文、数字、下划线、点或短横线，同一工位内唯一。留空时仅支持页面启动。</small
-            >
-          </div>
-        </NFormItem>
+        <details class="field-connection-details">
+          <summary>现场通信接入（上位机对接时查看）</summary>
+          <p class="form-hint">
+            应用调用标识用于让上位机选择这个应用。新应用自动生成，日常配置无需填写；已对接设备的应用修改后需要同步更新上位机。
+          </p>
+          <NFormItem label="应用调用标识">
+            <div class="field-stack">
+              <NInput
+                v-model:value="values.external_code"
+                :maxlength="60"
+                placeholder="留空时仅支持页面启动"
+                :input-props="{ 'aria-label': '应用调用标识' }"
+              />
+              <small
+                >使用英文、数字、下划线、点或短横线，同一工位内唯一。留空时仅支持页面启动。</small
+              >
+            </div>
+          </NFormItem>
+        </details>
         <div class="form-section">
           <span>01</span>
-          <h3>所属项目</h3>
-        </div>
-        <div class="form-columns">
-          <NFormItem label="所属项目"
-            ><NSelect
-              :value="values.project_id || null"
-              :options="projectOptions"
-              filterable
-              remote
-              :disabled="!!application || busy || loading"
-              placeholder="输入名称搜索项目"
-              aria-label="所属项目"
-              @search="loadProjects"
-              @update:value="projectChanged"
-          /></NFormItem>
-        </div>
-        <div class="form-section">
-          <span>02</span>
-          <h3>工位与视频</h3>
+          <h3>执行工位</h3>
         </div>
         <div class="form-columns">
           <NFormItem label="执行工位"
@@ -268,26 +232,15 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
                 :total="stationTotal"
                 :busy="busy"
                 @change="stationPage = $event"
-              /></div></NFormItem
-          ><NFormItem label="视频源"
-            ><NSelect
-              v-model:value="values.source_id"
-              :options="
-                selectedStation?.sources.map((item) => ({
-                  label: `${item.name}${item.enabled ? '' : '（已停用）'}`,
-                  value: item.id,
-                  disabled: !item.enabled,
-                })) ?? []
-              "
-              :disabled="!selectedStation || busy"
-              aria-label="视频源"
-          /></NFormItem>
+              /></div
+          ></NFormItem>
         </div>
         <p class="form-hint">
-          视频文件和 RTSP 地址在工位管理中维护。启动时工位需在线并应用最新配置。
+          应用绑定一个工位，各方案分别选择项目、模型和该工位的视频源，可共用同一摄像头。 视频文件和
+          RTSP 地址在工位管理中维护。
         </p>
         <div class="form-section">
-          <span>03</span>
+          <span>02</span>
           <h3>检测参数</h3>
         </div>
         <div class="form-columns three">
@@ -318,13 +271,17 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
         </p>
         <p class="form-hint">
           检测画面按所选宽度等比例缩小，不裁剪；720p、1080p、2K 对应 16:9 视频。
-          此设置决定传输和显示清晰度，模型实际输入大小由下方方案的「推理尺寸」控制。
+          此设置决定传输和显示清晰度；模型检测的输入大小由下方方案的「推理尺寸」控制。
           关闭页面不会停止检测；请点击停止，或等待时长上限自动结束。
         </p>
         <div class="form-section">
-          <span>04</span>
+          <span>03</span>
           <h3>检测方案</h3>
         </div>
+        <p class="form-hint">
+          现场通信按应用调用标识选择应用，再按检测项和业务属性选择一条方案。
+          每条方案分别配置图像来源与场景规则；模型检测还可选择不同项目的模型。新的有效信号会结束上一轮检测。
+        </p>
         <div class="plan-tabs">
           <NButton
             v-for="plan in values.plans"
@@ -344,9 +301,8 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
             <PlanEditor
               v-if="initialized"
               v-model="values.plans[index]!"
-              :project-id="values.project_id"
               :station-id="values.station_id"
-              :source-id="values.source_id"
+              :sources="selectedStation?.sources ?? []"
               :plugins="plugins"
               :saved="config?.plans.find((item) => item.id === plan.id)"
               :disabled="busy || loading"
@@ -371,15 +327,33 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
   </AppDialog>
 </template>
 <style scoped>
+.field-connection-details {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.field-connection-details summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.field-connection-details[open] summary {
+  margin-bottom: 12px;
+}
 .plan-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 18px;
+  padding: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 .detection-form {
   max-height: 66vh;
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 .form-columns {
   display: grid;
@@ -393,16 +367,20 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
   display: flex;
   align-items: center;
   gap: 9px;
-  margin: 5px 0 16px;
-  border-top: 1px solid #e5eaf0;
-  padding-top: 16px;
+  margin: 8px 0 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
 }
 .form-section span {
   font-size: 11px;
-  color: #3970c5;
-  background: #edf4ff;
-  padding: 3px 6px;
-  border-radius: 4px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  font-weight: 600;
 }
 h3 {
   margin: 0;
@@ -410,7 +388,7 @@ h3 {
 }
 .form-hint,
 small {
-  color: #7b8798;
+  color: var(--muted);
   font-size: 12px;
 }
 .form-hint {

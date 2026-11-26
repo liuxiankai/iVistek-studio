@@ -74,12 +74,16 @@ def valid_assignment(value: pb.StationAssignment) -> bool:
                     return False
             except ValueError:
                 return False
-        elif source.kind == "file":
+        elif source.kind in {"file", "image"}:
             if (
                 not Path(source.address).is_absolute()
                 or source.address.startswith(("\\\\", "//"))
                 or Path(source.address).suffix.lower()
-                not in {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
+                not in (
+                    {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+                    if source.kind == "image"
+                    else {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
+                )
                 or source.username
                 or source.password
             ):
@@ -195,6 +199,9 @@ class Agent:
             self.field.apply(
                 assignment.field_revision, assignment.field_config_json, self.lease_until
             )
+        self.commissioning.live.apply(
+            assignment.diagnostic_live_json, assignment.field_revision, assignment.field_config_json
+        )
         self.commissioning.apply(
             assignment.diagnostic_task, assignment.field_revision, assignment.field_config_json
         )
@@ -289,7 +296,8 @@ class Agent:
                                     field_revision=field_revision,
                                     field_state=field_state,
                                     field_error=field_error,
-                                    diagnostic_protocol=1,
+                                    diagnostic_protocol=2,
+                                    diagnostic_live_json=self.commissioning.live.json(),
                                     field_metrics_json=self.field.metrics_json()
                                     if self.field
                                     else "{}",

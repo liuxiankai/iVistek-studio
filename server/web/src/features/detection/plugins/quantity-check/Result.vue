@@ -54,8 +54,8 @@ const checks = computed(() => props.scene.details?.checks as Check[])
 </template>
 <style scoped>
 .quantity-result {
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
 }
@@ -63,13 +63,13 @@ const checks = computed(() => props.scene.details?.checks as Check[])
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: #34445a;
+  color: var(--text);
   font-size: 13px;
 }
 .heading span,
 p {
   font-size: 12px;
-  color: #748094;
+  color: var(--muted);
   line-height: 1.7;
 }
 table {
@@ -81,11 +81,11 @@ th,
 td {
   padding: 10px;
   text-align: left;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid var(--border);
 }
 th {
-  background: #f8fafc;
-  color: #748094;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-weight: 500;
 }
 </style>

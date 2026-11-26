@@ -14,6 +14,7 @@ from pydantic import model_validator
 
 from ..detection.judgment import judgment
 from ..projects.models import BusinessError, Input
+from .diagnostic_live import LiveDiagnostics, LiveInput
 from .models import ERRORS, FIELD_ERRORS
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ class DiagnosticInput(Input):
     request_id: UUID
     transport: Literal["controller", "twin"] = "controller"
     command: FieldCommand
+    connection_id: UUID | None = None
 
     @model_validator(mode="after")
     def command_scope(self) -> "DiagnosticInput":
@@ -41,6 +43,7 @@ def summary(row: sqlite3.Row) -> dict[str, object]:
     command.pop("diagnostic_id", None)
     return {
         "id": row["id"],
+        "connection_id": row["connection_id"],
         "state": row["state"],
         "transport": row["transport"],
         "command": command,
@@ -55,6 +58,7 @@ def summary(row: sqlite3.Row) -> dict[str, object]:
 class Diagnostics:
     def __init__(self, stations: "Stations") -> None:
         self.stations, self.db = stations, stations.db
+        self.live = LiveDiagnostics()
 
     @staticmethod
     def expire(connection: sqlite3.Connection, station: sqlite3.Row) -> None:
@@ -86,7 +90,7 @@ class Diagnostics:
             config = FieldConfig.model_validate_json(station["field_config_json"])
             if time.time() - station["last_seen"] >= 12 or not station["enabled"]:
                 raise BusinessError(409, "工位离线或停用，请先连接工位")
-            if station["diagnostic_protocol"] != 1:
+            if station["diagnostic_protocol"] not in {1, 2}:
                 raise BusinessError(409, "请升级并重启工位端，以支持现场联调")
             if (
                 not config.enabled
@@ -101,6 +105,8 @@ class Diagnostics:
                 (station_id,),
             ).fetchone():
                 raise BusinessError(409, "此工位有未完成的联调操作，请等待结果")
+            if values.connection_id:
+                self.live.require(station, values.connection_id, values.transport)
             app_id, app_revision = "", 0
             if values.command.type == "start":
                 app = connection.execute(
@@ -112,7 +118,7 @@ class Diagnostics:
                 app_id, app_revision = app["id"], app["revision"]
             command = values.command.model_copy(update={"diagnostic_id": values.request_id})
             connection.execute(
-                "INSERT INTO station_diagnostics(id,station_id,boot_id,field_revision,station_revision,app_id,app_revision,request_hash,transport,command_json,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO station_diagnostics(id,station_id,boot_id,field_revision,station_revision,app_id,app_revision,request_hash,transport,command_json,created_at,expires_at,connection_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     values.request_id.hex,
                     station_id,
@@ -126,6 +132,7 @@ class Diagnostics:
                     command.model_dump_json(),
                     time.time(),
                     time.time() + 20,
+                    values.connection_id.hex if values.connection_id else "",
                 ),
             )
             # Keep a bounded recent log. Original detection sessions retain product history.
@@ -227,7 +234,7 @@ class Diagnostics:
             "SELECT * FROM station_diagnostics WHERE station_id=? AND state='pending'",
             (station["id"],),
         ).fetchone()
-        if not row or station["diagnostic_protocol"] != 1:
+        if not row or station["diagnostic_protocol"] not in {1, 2}:
             return None
         return pb.DiagnosticTask(
             id=row["id"],
@@ -235,7 +242,31 @@ class Diagnostics:
             transport=row["transport"],
             command_json=row["command_json"],
             expires_at=row["expires_at"],
+            connection_id=row["connection_id"],
         )
+
+    def connection(self, station_id: str, values: LiveInput) -> dict[str, object]:
+        with self.db.connect(write=True) as connection:
+            station = self.stations.require(connection, station_id)
+            if values.action != "disconnect":
+                config = FieldConfig.model_validate_json(station["field_config_json"])
+                if (
+                    station["diagnostic_protocol"] != 2
+                    or not station["enabled"]
+                    or time.time() - station["last_seen"] >= 12
+                    or station["field_state"] != "listening"
+                    or station["field_revision"] != station["field_applied_revision"]
+                    or not config.enabled
+                    or (values.transport == "twin" and not config.twin_enabled)
+                ):
+                    raise BusinessError(409, "请确认工位已更新且在线，并启用对应现场通信端口")
+            result = self.live.control(station, values)
+            if values.action == "disconnect":
+                connection.execute(
+                    "UPDATE station_diagnostics SET state='failed',error_code='unavailable' WHERE station_id=? AND connection_id=? AND state='pending'",
+                    (station_id, values.connection_id.hex),
+                )
+            return result
 
     def snapshot(self, station_id: str) -> dict[str, object]:
         with self.db.connect(write=True) as connection:
@@ -245,7 +276,7 @@ class Diagnostics:
             current = (
                 online
                 and station["enabled"]
-                and station["diagnostic_protocol"] == 1
+                and station["diagnostic_protocol"] in {1, 2}
                 and station["field_revision"] == station["field_applied_revision"]
                 and station["field_state"] == "listening"
             )
@@ -259,10 +290,25 @@ class Diagnostics:
             apps = [
                 dict(row)
                 for row in connection.execute(
-                    "SELECT id,name,external_code,revision FROM detection_apps WHERE station_id=? AND external_code<>'' AND deleted_at IS NULL ORDER BY name LIMIT 200",
+                    "SELECT id,name,external_code,revision,config_json FROM detection_apps WHERE station_id=? AND external_code<>'' AND deleted_at IS NULL ORDER BY name LIMIT 200",
                     (station_id,),
                 )
             ]
+            for app in apps:
+                app["plans"] = [
+                    {
+                        key: plan.get(key, "")
+                        for key in (
+                            "id",
+                            "name",
+                            "inspection_item",
+                            "match",
+                            "model_name",
+                            "source_name",
+                        )
+                    }
+                    for plan in json.loads(app.pop("config_json")).get("plans", [])
+                ]
             row = connection.execute(
                 "SELECT * FROM detection_sessions WHERE station_id=? ORDER BY created_at DESC LIMIT 1",
                 (station_id,),
@@ -312,6 +358,7 @@ class Diagnostics:
                 else None,
                 "last_seen": station["last_seen"],
                 "jobs": jobs,
+                "live": self.live.snapshot(station),
                 "applications": apps,
                 "detection": detection,
                 "captures": json.loads(station["detection_status_json"])

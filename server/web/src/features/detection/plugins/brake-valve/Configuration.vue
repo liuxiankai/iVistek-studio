@@ -32,7 +32,7 @@ const assembly = computed({
 </template>
 <style scoped>
 .hint {
-  color: #7b8798;
+  color: var(--muted);
   font-size: 12px;
 }
 </style>

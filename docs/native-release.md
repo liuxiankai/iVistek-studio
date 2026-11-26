@@ -36,8 +36,7 @@ uv run --no-sync python ../shared/tools/archive_bundle.py var/releases/0.1.0/ser
 
 ```text
 server/
-  platform.exe / trainer.exe / inference.exe
-  platform.cmd / trainer.cmd / inference.cmd
+  iVistek-server.exe          服务端唯一启动入口
   launch.py                  无业务逻辑的启动引导
   app/                       原生业务模块及插件元数据
   runtime/                   Python 与唯一一份第三方依赖
@@ -45,7 +44,7 @@ server/
   config.example.toml         外部配置的示例，需按现场调整
   release.json               版本、依赖、文件校验和验收状态
 station/
-  station.exe / station.cmd
+  iVistek-station.exe         工位端唯一启动入口
   launch.py / app/ / runtime/ / release.json
 ```
 
@@ -53,23 +52,51 @@ station/
 
 现场需 Microsoft Visual C++ 2015–2022 x64 运行库；GPU 模式还需兼容 CUDA 12.6 的 NVIDIA 驱动。尚未做干净现场机器验收，不能将开发机验证当作所有现场环境都可用。
 
-把包内 `config.example.toml` 复制到外部配置目录，沿用 `deploy/server.toml`、`deploy/station.toml` 的结构。将模板 `data_dir` 改为现场稳定的绝对目录；首次试运行使用空目录，不直接接管现有数据。两端必须设置一致的服务凭据，各工位配置唯一身份、端口和自己的数据目录。
+首次双击 `iVistek-server.exe`，会在 EXE 旁创建 `config.toml`，默认将数据写到包内 `var/platform`、`var/trainer`、`var/inference`。启动器自动生成一次通信凭据并保存，之后重复启动和重启电脑均使用同一凭据。平台、训练、推理仍是独立进程，由同一个入口管理；网页就绪后自动打开浏览器。
 
-在各个启动终端设置现场分配的 `IVISTEK_RPC_TOKEN` 后运行，例如：
+正式部署建议将配置放到固定的外部目录，并将 `data_dir` 改为现场稳定的绝对目录，升级时继续使用原配置及数据目录。可从 `config.example.toml` 创建配置；显式指定的配置文件不存在时会报错，不会另建配置。首次试运行使用空目录，不直接接管现有数据。各工位默认生成唯一身份。
+
+### 工位首次连接
+
+双击 `iVistek-station.exe`，未配对时会打开本机连接页，不再因未提供配对文件而直接退出：
+
+1. 同机部署：先启动新版服务端，选择“连接本机平台”，点击“连接并启动”。自动连接限同一系统账户、回环地址、非 TLS 的平台；默认平台地址是 `127.0.0.1:45101`。非默认地址可使用配对码方式填写。
+2. 分开部署：服务端网页进入“工位管理 → 接入工位 → 生成配对码”，工位选择“使用配对码”，填写平台连接地址、平台编号和配对码。跨电脑仍须配置双向 TLS 证书、服务端监听和允许的工位身份；工位编号必须对应证书身份。
+3. 连接验证成功后保存配置和本机受保护凭据，自动交给启动器运行。到平台确认工位在线后配置视频源。配对成功不等于摄像头或检测应用已配置。
+
+配对码有效期 5 分钟，单次使用，重新生成会替换旧码；连续 10 次无效尝试后需要重新生成。测试连接也会兑换配对码，但同一设置页面可以接着点击“连接并启动”，无需再次配对。关闭设置进程后未保存的配对结果会丢弃。远程证书校验不会被配对码绕过。
+
+后续直接双击 EXE 即可。需要修改连接时，停止当前工位，再双击包内“工位连接设置.cmd”；也可使用 `iVistek-station.exe --setup`。无浏览器环境使用 `--setup --no-browser`，在本机打开启动窗口给出的地址。已有连接启动失败时，普通交互启动会重新打开设置并提示错误；`--no-browser` 的自动化启动保持失败退出。
+
+设置页仅监听本机、每次启动具有独立访问凭据；RPC 密钥不返回浏览器、不写入浏览器存储。自动发现信息保存在当前账户的本地应用数据 `iVistek/local-connections` 中，Windows 使用 DPAPI 保护，正常停止平台时移除。只有连接并健康验证通过后才保存到工位数据目录。
+
+配对文件保留为高级部署方式。指定外部配置启动、导出配对文件和停止服务的示例：
 
 ```powershell
-# 三个终端分别运行服务端进程
-.\trainer.exe --config D:\iVistek\config\server.toml
-.\inference.exe --config D:\iVistek\config\server.toml
-.\platform.exe --config D:\iVistek\config\server.toml
+# 服务端只需一个入口；如果配置是包内自动生成的 config.toml，可省略 --config
+.\iVistek-server.exe --config D:\iVistek\config\server.toml
 
-# 工位目录内的另一终端
-.\station.exe --config D:\iVistek\config\station.toml
+# 可在服务端运行时，另开终端导出工位配对文件（不会输出密钥内容）
+.\iVistek-server.exe --config D:\iVistek\config\server.toml --export-pairing D:\iVistek\station.pairing.json
+
+# 工位目录内首次启动：导入服务端提供的配对文件
+.\iVistek-station.exe --pairing-file D:\iVistek\station.pairing.json
+
+# 配对成功后，工位可直接双击，或执行
+.\iVistek-station.exe
+
+# 正常停止对应配置启动的整组服务
+.\iVistek-server.exe --config D:\iVistek\config\server.toml --stop
+.\iVistek-station.exe --stop
 ```
 
-凭据不要写进交付包或命令参数。用 Ctrl+C 正常停止各服务。网页默认 `http://127.0.0.1:8100`，仍仅允许本机访问；跨机器 RPC 仍要求双向 TLS。
+配对文件包含通信凭据，应通过可信方式交给工位，不能提交 Git、放进发布包或公开分享。配对文件只传递平台身份和凭据，不包含现场地址或证书。工位在同机时可用默认连接地址；跨机器时先在工位 `config.toml` 中配置服务端地址、身份和双向 TLS 证书，并在服务端配置对应监听和允许的证书身份。配对不会绕过 TLS，也不会自动注册证书。
 
-双击启动时，EXE 默认读取自身目录内的 `config.toml`；需要先按现场修改配置并设置凭据环境变量。没有配置时显示提示，不会自动使用示例或开发数据。也可以创建带 `--config` 参数的快捷方式，配置保存在安装目录外。双击失败时保留错误提示；控制台启动则保留退出码，方便自动化管理。启动平台 EXE 不会自动启动训练和推理，服务端仍需分别启动这三个进程。
+本机凭据、启动控制和轮转日志保存在主服务数据目录的 `.launcher/` 下（服务端为平台数据目录，工位端为工位数据目录）。Windows 凭据文件使用 DPAPI 加密，绑定当前 Windows 账户；更换账户或机器时，需要妥善迁移配对凭据，不能直接复制加密文件冒充可用。已有凭据文件损坏或配对不一致时会报错，不会静默重新生成。首次运行如已有有效的凭据环境变量，会保存该值，以支持既有配置；已有本机凭据后，以本机文件为准。
+
+服务端配置了远程训练/推理时，不自动生成可能与远端不一致的密钥，首次部署应预先提供一致的凭据。正常整机部署及工位配对后不需要每次设置环境变量。启动检查包括端口、数据目录、运行库、证书以及远端认证。启动检查通过仅代表进程与连接可用，不代表模型精度或现场性能验收完成。
+
+用 Ctrl+C 或 `--stop` 正常停止；启动器会先请求服务正常退出，再处理超时的自有进程。Windows 下直接关闭控制台或启动器异常退出，会通过作业对象终止其子进程，避免残留训练/采集进程；正在训练时优先正常停止。重复启动会提示已运行，不会停止其他实例。任何一个子服务异常退出会停止本次启动的其他服务，并保留日志。网页默认 `http://127.0.0.1:8100`，仍仅允许本机访问。后台使用可加 `--no-browser`。
 
 当前 `deploy/manage.cmd` 的安装、升级和自启流程仍是源码版，**不能直接管理这种原生目录**。自动安装器、版本切换、代码签名及独立签名插件包需要后续接入。当前插件随平台编译，添加或修改插件后需重建平台业务包。
 
@@ -78,10 +105,15 @@ station/
 在开发机 `server/` 中运行（路径换成实际产物）：
 
 ```powershell
-$env:IVISTEK_COMPILED_PLATFORM='D:/release/server/platform.exe'
-$env:IVISTEK_COMPILED_INFERENCE='D:/release/server/inference.exe'
-$env:IVISTEK_COMPILED_TRAINER='D:/release/server/trainer.exe'
-$env:IVISTEK_COMPILED_STATION='D:/release/station/station.exe'
+$env:IVISTEK_NATIVE_SERVER='D:/release/server/iVistek-server.exe'
+$env:IVISTEK_NATIVE_STATION='D:/release/station/iVistek-station.exe'
+uv run --no-sync pytest tests/test_native_product.py -v
+
+# 底层服务业务验收使用包内 launch.py 入口，无需交付单独的服务 EXE
+$env:IVISTEK_COMPILED_PLATFORM='D:/release/server/launch.py'
+$env:IVISTEK_COMPILED_INFERENCE='D:/release/server/launch.py'
+$env:IVISTEK_COMPILED_TRAINER='D:/release/server/launch.py'
+$env:IVISTEK_COMPILED_STATION='D:/release/station/launch.py'
 $env:IVISTEK_TEST_WEIGHTS='D:/models/yolo26n.pt'
 uv run --no-sync pytest tests/test_compiled_smoke.py tests/test_compiled_training.py -v
 ```
@@ -101,3 +133,5 @@ YOLO26 动态 ONNX 并非任意尺寸都可用：当前端到端模型 TopK 要�
 动态 ONNX 以 320×320 单张和 160×160 批量 2 运行成功。字体修复后的训练及两项 ONNX 用例共耗时约 39 秒。当前仍为可验证的 ZIP 发布试包，没有安装向导、代码签名和干净机器验收。
 
 同日增加原生 EXE 入口，每个约 73 KiB。通过 EXE 运行上述业务验收，以及路径、参数、运行隔离、缺失运行库、配置缺失、退出码和发布压缩包校验，共 22 项通过。错误弹窗使用中文。EXE 不改变网页界面，也不增加一份模型运行库。
+
+2026-11-10，`native-pilot-02` 改为服务端、工位端两个统一入口，替代上一试包的四个手动服务入口。已验证持久凭据、Windows 加密存储、配对文件校验、工位重新启动、重复启动拦截、部分启动失败清理、启动期间停止、子服务异常退出及强制关闭入口后的子进程回收；同时通过原生包的网页、视频、CPU/CUDA 推理、GPU 训练和 ONNX 业务验证。源码后端回归为 495 项通过、13 项按条件跳过，另有本轮新增失败路径与实际 EXE 验证；不将跳过项视为通过。当前仍不包含安装向导、系统自启接入、代码签名、干净机器和完全离线验收。

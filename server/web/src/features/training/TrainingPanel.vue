@@ -144,7 +144,7 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <section class="training-panel">
+  <section class="training-panel" :class="{ 'has-selection': selected, 'has-error': error }">
     <header class="panel-heading">
       <div>
         <h2>模型训练</h2>
@@ -165,7 +165,7 @@ onUnmounted(() => {
       <p>先完成标注并创建数据集版本，再开始第一轮训练。</p>
       <RouterLink :to="`/projects/${project.id}/datasets`">查看数据集版本</RouterLink>
     </div>
-    <template v-else>
+    <section v-else class="training-tasks" aria-label="训练任务列表">
       <NTable :single-line="false" size="small"
         ><thead>
           <tr>
@@ -216,7 +216,7 @@ onUnmounted(() => {
         :busy="loading"
         @change="changePage($event, 'tasks')"
       />
-    </template>
+    </section>
     <section v-if="selected" class="training-detail">
       <header class="panel-heading">
         <div>

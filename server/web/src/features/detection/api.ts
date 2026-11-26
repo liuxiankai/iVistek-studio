@@ -19,6 +19,8 @@ export interface DetectionCategory {
 export interface PlanInput {
   id: string
   name: string
+  project_id: string
+  source_id: string
   inspection_item: string
   match: Record<string, string>
   model_id: string
@@ -29,6 +31,8 @@ export interface PlanInput {
   device: string
 }
 export interface PlanConfig extends PlanInput {
+  project_name: string
+  source_name: string
   model_name: string
   model_sha256: string
   plugin_name: string
@@ -40,9 +44,7 @@ export interface PlanConfig extends PlanInput {
 export interface ApplicationInput {
   name: string
   external_code?: string
-  project_id: string
   station_id: string
-  source_id: string
   plans: PlanInput[]
   capture_fps: number
   capture_width: number
@@ -50,9 +52,7 @@ export interface ApplicationInput {
 }
 export interface ApplicationConfig extends ApplicationInput {
   plans: PlanConfig[]
-  project_name: string
   station_name: string
-  source_name: string
 }
 export interface SessionContext
   extends Omit<ApplicationConfig, 'plans'>, Omit<PlanConfig, 'id' | 'name'> {
@@ -79,7 +79,6 @@ export interface Application {
   id: string
   name: string
   revision: number
-  project_id: string
   config: ApplicationConfig
   created_at: string
   updated_at: string
@@ -90,6 +89,9 @@ export interface Judgment {
   outcome: 'unknown' | 'observed' | 'incomplete' | 'pass' | 'fail'
 }
 export interface DetectionResult {
+  overlays?: import('./plugins/image-inspection').ImageOverlay[]
+  result_basis?: 'session_end'
+  finalized_at?: string
   judgment?: Judgment
   plan_id?: string
   inspection_item?: string
@@ -148,7 +150,7 @@ export interface Session {
 }
 export const activeStates = new Set(['loading', 'waiting', 'running'])
 export const stateLabels: Record<string, string> = {
-  loading: '准备模型',
+  loading: '准备检测',
   waiting: '等待画面',
   running: '检测中',
   stopped: '已停止',

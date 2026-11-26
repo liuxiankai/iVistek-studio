@@ -1,6 +1,7 @@
 """Deployment lifecycle, schema rollback and real built-web process supervision."""
 
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -30,7 +31,7 @@ def page(directory):
     (directory / "assets/app.js").write_text("window.loaded = true;")
 
 
-def test_built_web_history_assets_missing_api_and_traversal(tmp_path):
+def test_built_web_history_assets_missing_api_and_traversal(tmp_path, root):
     page(tmp_path / "web")
     (tmp_path / "secret.txt").write_text("private")
     app = FastAPI()
@@ -41,6 +42,11 @@ def test_built_web_history_assets_missing_api_and_traversal(tmp_path):
 
     mount_workbench(app, tmp_path / "web")
     with TestClient(app) as client:
+        # Read the actual Vue route declarations so a new top-level page cannot
+        # silently work in Vite but fail after packaging or browser refresh.
+        router = (root / "server/web/src/router.ts").read_text(encoding="utf-8")
+        menu_routes = re.findall(r"path:\s*'(/[^/:'?()]+)'", router)
+        assert "/detection-records" in menu_routes
         for route in (
             "/",
             "/projects",
@@ -48,6 +54,8 @@ def test_built_web_history_assets_missing_api_and_traversal(tmp_path):
             "/stations",
             "/detection",
             "/system",
+            *menu_routes,
+            "/detection-records?outcome=fail&page=2",
         ):
             response = client.get(route)
             assert response.status_code == 200 and "workbench" in response.text, route

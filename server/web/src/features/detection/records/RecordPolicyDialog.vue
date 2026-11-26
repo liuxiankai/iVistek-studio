@@ -160,7 +160,7 @@ onUnmounted(() => controller.abort())
   gap: 16px;
 }
 p {
-  color: #748094;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
 }

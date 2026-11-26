@@ -87,7 +87,7 @@ def main() -> int:
         status("error", "engine_missing")
         return 2
     address = config["address"]
-    is_file = config["kind"] == "file"
+    is_file = config["kind"] in {"file", "image"}
     if is_file:
         if not Path(address).is_file():
             status("error", "file_missing")
@@ -105,6 +105,37 @@ def main() -> int:
     )
     threading.Thread(target=watchdog, args=(pipeline,), daemon=True).start()
     try:
+        if config["kind"] == "image":
+            # Read once, publish through the same bounded preview/detection pipeline.
+            # PIL checks dimensions before allocation; imread does not handle all Windows paths.
+            from PIL import Image, ImageOps
+
+            path = Path(address)
+            if path.stat().st_size > 40 * 1024 * 1024:
+                status("error", "invalid_video")
+                return 2
+            with Image.open(path) as original:
+                if original.width * original.height > 40_000_000 or max(original.size) > 16384:
+                    status("error", "invalid_video")
+                    return 2
+                rgb = ImageOps.exif_transpose(original).convert("RGB")
+                rgb.thumbnail((3840, 3840))
+                still = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
+            sequence = 0
+            interval = 1 / max(1, min(30, config["preview_fps"]))
+            while True:
+                sequence += 1
+                timestamp = time.monotonic()
+                pipeline.publish(
+                    RawFrame(
+                        cast(NDArray[np.uint8], still),
+                        sequence,
+                        timestamp,
+                        sequence * interval,
+                        interval,
+                    )
+                )
+                time.sleep(interval)
         opened = capture.open(
             address,
             cv2.CAP_FFMPEG,

@@ -34,7 +34,7 @@ FIELD_ERRORS = {
 class SourceInput(Input):
     id: UUID
     name: str = Field(min_length=1, max_length=80)
-    kind: Literal["file", "rtsp"]
+    kind: Literal["file", "rtsp", "image"]
     address: str = Field(min_length=1, max_length=2048)
     username: str = Field(default="", max_length=200)
     # null keeps the existing password; empty explicitly clears it.
@@ -73,9 +73,14 @@ class SourceInput(Input):
             if (
                 not path.is_absolute()
                 or self.address.startswith(("\\\\", "//"))
-                or path.suffix.lower() not in {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
+                or path.suffix.lower()
+                not in (
+                    {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+                    if self.kind == "image"
+                    else {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
+                )
             ):
-                raise ValueError("请填写工位电脑上的本地视频文件完整路径")
+                raise ValueError("请填写工位电脑上的本地文件完整路径，扩展名须与来源类型一致")
             if self.username or self.password:
                 raise ValueError("视频文件不需要账号密码")
         return self

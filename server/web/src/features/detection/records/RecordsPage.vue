@@ -8,9 +8,10 @@ import PagePagination from '../../../components/PagePagination.vue'
 import type { Page } from '../../projects/api'
 import { recordTime } from './api'
 import { sessionLabel, stateLabels } from '../api'
+import { resultSummary } from '../resultSummary'
 import RecordDetail from './RecordDetail.vue'
 import RecordPolicyDialog from './RecordPolicyDialog.vue'
-import { type RecordSummary, outcomeLabels } from './api'
+import { type RecordSummary } from './api'
 
 const route = useRoute(),
   router = useRouter()
@@ -86,53 +87,73 @@ onUnmounted(() => controller?.abort())
     </div>
   </header>
   <form class="record-filters" @submit.prevent="search">
-    <NInput
-      v-model:value="filters.product_id"
-      placeholder="产品编号（精确匹配）"
-      :maxlength="100"
-      :input-props="{ 'aria-label': '查询产品编号' }"
-    />
-    <NInput
-      v-model:value="filters.station"
-      placeholder="工位名称或编号"
-      :maxlength="100"
-      :input-props="{ 'aria-label': '查询工位' }"
-    />
-    <NInput
-      v-model:value="filters.plan"
-      placeholder="方案名称或编号"
-      :maxlength="100"
-      :input-props="{ 'aria-label': '查询方案' }"
-    />
-    <NSelect
-      v-model:value="filters.state"
-      aria-label="查询会话状态"
-      :options="[
-        { label: '全部会话状态', value: '' },
-        ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
-      ]"
-    />
-    <NSelect
-      v-model:value="filters.verdict"
-      aria-label="查询最终判定"
-      :options="[
-        { label: '全部判定', value: '' },
-        { label: '最终通过', value: 'pass' },
-        { label: '最终未通过', value: 'fail' },
-        { label: '无最终判定', value: 'unjudged' },
-      ]"
-    />
-    <NDatePicker
-      v-model:value="dates"
-      type="datetimerange"
-      clearable
-      start-placeholder="开始时间"
-      end-placeholder="结束时间"
-      aria-label="查询开始时间范围"
-    />
-    <NButton type="primary" attr-type="submit" :loading="loading"
-      ><Search :size="16" />查询</NButton
-    >
+    <div class="record-filter-field">
+      <span>产品编号</span>
+      <NInput
+        v-model:value="filters.product_id"
+        placeholder="产品编号（精确匹配）"
+        :maxlength="100"
+        :input-props="{ 'aria-label': '查询产品编号' }"
+      />
+    </div>
+    <div class="record-filter-field">
+      <span>执行工位</span>
+      <NInput
+        v-model:value="filters.station"
+        placeholder="工位名称或编号"
+        :maxlength="100"
+        :input-props="{ 'aria-label': '查询工位' }"
+      />
+    </div>
+    <div class="record-filter-field">
+      <span>检测方案</span>
+      <NInput
+        v-model:value="filters.plan"
+        placeholder="方案名称或编号"
+        :maxlength="100"
+        :input-props="{ 'aria-label': '查询方案' }"
+      />
+    </div>
+    <div class="record-filter-field">
+      <span>会话状态</span>
+      <NSelect
+        v-model:value="filters.state"
+        aria-label="查询会话状态"
+        :options="[
+          { label: '全部会话状态', value: '' },
+          ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
+        ]"
+      />
+    </div>
+    <div class="record-filter-field">
+      <span>检测结果</span>
+      <NSelect
+        v-model:value="filters.verdict"
+        aria-label="查询最终判定"
+        :options="[
+          { label: '全部检测结果', value: '' },
+          { label: '最终通过', value: 'pass' },
+          { label: '最终未通过', value: 'fail' },
+          { label: '其他结果（含仅记录）', value: 'unjudged' },
+        ]"
+      />
+    </div>
+    <div class="record-filter-field">
+      <span>开始时间范围</span>
+      <NDatePicker
+        v-model:value="dates"
+        type="datetimerange"
+        clearable
+        start-placeholder="开始时间"
+        end-placeholder="结束时间"
+        aria-label="查询开始时间范围"
+      />
+    </div>
+    <div class="record-filter-actions">
+      <NButton type="primary" attr-type="submit" :loading="loading"
+        ><Search :size="16" />查询</NButton
+      >
+    </div>
   </form>
   <NAlert v-if="error" type="error" :show-icon="false"
     >{{ error }} <NButton text @click="load">重试</NButton></NAlert
@@ -145,7 +166,7 @@ onUnmounted(() => controller?.abort())
           <th>应用 / 工位</th>
           <th>开始时间</th>
           <th>会话状态</th>
-          <th>判定性质</th>
+          <th>检测结果</th>
           <th>操作</th>
         </tr>
       </thead>
@@ -161,13 +182,22 @@ onUnmounted(() => controller?.abort())
           <td>{{ recordTime(item.created_at) }}</td>
           <td>{{ sessionLabel(item) }}</td>
           <td>
-            <span :class="{ final: item.judgment.scope === 'final' }">{{
-              item.judgment.scope === 'final' ? '最终判定' : '无最终判定'
-            }}</span
-            ><small v-if="item.judgment.scope === 'historical'"
-              >末次观测：{{ outcomeLabels[item.judgment.outcome] }}</small
-            ><small v-else-if="item.judgment.scope === 'final'">{{
-              outcomeLabels[item.judgment.outcome]
+            <span
+              class="verdict-label"
+              :class="{
+                final: item.judgment.scope === 'final',
+                pass: item.judgment.scope === 'final' && item.judgment.outcome === 'pass',
+                fail: item.judgment.scope === 'final' && item.judgment.outcome === 'fail',
+              }"
+              >{{
+                resultSummary(item.judgment, { state: item.state, historical: true }).title
+              }}</span
+            ><small>{{
+              resultSummary(item.judgment, {
+                state: item.state,
+                historical: true,
+                error: item.error,
+              }).detail
             }}</small>
           </td>
           <td><NButton size="small" @click="open(item.id)">查看记录</NButton></td>
@@ -198,41 +228,64 @@ onUnmounted(() => controller?.abort())
 .record-filters {
   display: grid;
   grid-template-columns: repeat(3, minmax(150px, 1fr));
-  gap: 12px;
-  background: white;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 18px;
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: var(--shadow-panel);
   margin-bottom: 18px;
 }
-.record-filters > :last-child {
-  width: fit-content;
+.record-filter-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.record-filter-field > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.record-filter-actions {
+  grid-column: 1/-1;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 .records-table {
-  background: white;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: auto;
+  box-shadow: var(--shadow-panel);
   margin-top: 16px;
 }
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 th {
-  background: #f8fafc;
-  color: #748094;
+  background: var(--surface-soft);
+  color: var(--muted);
   text-align: left;
   font-weight: 500;
 }
 th,
 td {
   padding: 14px 16px;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid var(--border);
 }
 td {
-  color: #34445a;
+  color: var(--text);
+}
+tbody tr:hover {
+  background: var(--surface-soft);
+}
+tbody tr:last-child td {
+  border-bottom: 0;
 }
 td strong {
   font-weight: 500;
@@ -241,15 +294,27 @@ td strong {
 td small {
   display: block;
   margin-top: 5px;
-  color: #748094;
+  color: var(--muted);
 }
-.final {
-  color: #3678db;
+.verdict-label {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: var(--muted);
+  background: var(--surface-variant);
+}
+.verdict-label.pass {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.verdict-label.fail {
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 .empty-records {
   padding: 70px 20px;
   text-align: center;
-  color: #748094;
+  color: var(--muted);
   font-size: 13px;
 }
 </style>

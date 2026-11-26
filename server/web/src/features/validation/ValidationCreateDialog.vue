@@ -6,6 +6,7 @@ import { request, message } from '../../lib/http'
 import { projectPath, type Page } from '../projects/api'
 import type { DatasetVersion } from '../datasets/api'
 import type { ModelVersion, TrainingEnvironment } from '../training/api'
+import ModelInputSizeHint from '../training/ModelInputSizeHint.vue'
 import type { ValidationOptions, ValidationRun } from './api'
 
 const props = defineProps<{
@@ -53,6 +54,9 @@ const selectedDataset = computed(() =>
   datasets.value.find((item) => item.id === form.value.dataset_id),
 )
 const imageCount = computed(() => selectedDataset.value?.report.splits[form.value.split] ?? 0)
+const modelTrainingSize = computed(
+  () => models.value.find((item) => item.id === form.value.model_id)?.image_size,
+)
 const modelOptions = computed(() =>
   models.value
     .filter((item) => item.id !== props.comparisonBase?.model_id)
@@ -301,6 +305,13 @@ onUnmounted(() => controller.abort())
       <p class="muted">
         本次共 {{ imageCount }} 张图片。验证集可用于调参；测试集建议仅在方案确定后用于验收。
       </p>
+      <ModelInputSizeHint
+        :training-size="modelTrainingSize"
+        :current-size="form.image_size"
+        :disabled="busy"
+        :locked="!!comparisonBase"
+        @apply="form.image_size = $event"
+      />
       <NAlert v-if="selectedDataset && !imageCount" type="warning" :show-icon="false"
         >所选划分没有图片，请切换验证范围或数据集版本。</NAlert
       >

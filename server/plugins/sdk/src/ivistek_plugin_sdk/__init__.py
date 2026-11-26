@@ -4,12 +4,12 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-API_VERSION = 2
+API_VERSION = 4
 
 
 class Capabilities(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    inputs: tuple[Literal["detections"], ...] = Field(
+    inputs: tuple[Literal["detections", "image"], ...] = Field(
         default=("detections",), min_length=1, max_length=1
     )
     stateful: bool = False
@@ -20,13 +20,24 @@ class PluginManifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$")
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
-    api_version: Literal[2]
+    api_version: Literal[2, 3, 4]
     config_version: int = Field(ge=1, strict=True)
     result_version: int = Field(ge=1, strict=True)
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(max_length=500)
-    tasks: tuple[Literal["detect"], ...] = Field(min_length=1, max_length=1)
+    tasks: tuple[Literal["detect", "image"], ...] = Field(min_length=1, max_length=1)
     capabilities: Capabilities
+
+    @model_validator(mode="after")
+    def image_contract(self) -> "PluginManifest":
+        if "image" in self.tasks or "image" in self.capabilities.inputs:
+            if (
+                self.api_version != 4
+                or self.tasks != ("image",)
+                or self.capabilities.inputs != ("image",)
+            ):
+                raise ValueError("Image inspection requires SDK 4 and image-only input/task")
+        return self
 
 
 class EndContext(BaseModel):
@@ -80,6 +91,17 @@ class Observation(BaseModel):
     elapsed_seconds: float = Field(default=0, ge=0, allow_inf_nan=False)
     detections: tuple[ObjectDetection, ...]
     truncated: bool = False
+    # Bounded JPEG, explicitly supplied only to image-capable plugins; never a filesystem path.
+    image_base64: str | None = Field(default=None, max_length=400000)
+
+
+class EndVerdict(BaseModel):
+    """SDK 3: candidate for an explicit normal end, based on committed observations."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    outcome: Literal["pass", "fail"]
+    message: str = Field(max_length=300)
+    details: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 class SceneResult(BaseModel):
@@ -90,11 +112,14 @@ class SceneResult(BaseModel):
     message: str = Field(max_length=300)
     counts: dict[str, int]
     details: dict[str, JsonValue] = Field(default_factory=dict)
+    on_end: EndVerdict | None = None
 
     @model_validator(mode="after")
     def valid_terminal(self) -> "SceneResult":
         if self.terminal and self.outcome not in {"pass", "fail"}:
             raise ValueError("A terminal verdict must be pass or fail")
+        if self.terminal and self.on_end is not None:
+            raise ValueError("Immediate completion and end candidate cannot be combined")
         return self
 
 

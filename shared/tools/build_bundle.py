@@ -107,6 +107,7 @@ def audit_bundle(directory: Path) -> dict[str, dict[str, object]]:
         if (
             path.suffix.lower() in {".pdb", ".map", ".key", ".pfx", ".p12"}
             or path.name in {".env", "credentials.json"}
+            or path.name.endswith(".pairing.json")
             or path.name.startswith(".env.")
         ):
             raise RuntimeError(f"Forbidden release file: {relative}")
@@ -194,11 +195,6 @@ def build(
                     copy_dependency(distribution, runtime / "site-packages")
             (staging / "launch.py").write_text(BOOTSTRAP, encoding="utf-8")
             stage_launchers(staging, roles, scratch / "launchers")
-            for role in roles:
-                (staging / f"{role}.cmd").write_text(
-                    f'@echo off\r\n"%~dp0runtime\\python.exe" -I -B "%~dp0launch.py" {role} %*\r\nexit /b %errorlevel%\r\n',
-                    encoding="ascii",
-                )
             shutil.copy2(ROOT / "docs/native-release.md", staging / "README.md")
             template = (ROOT / "deploy" / f"{side}.toml").read_text(encoding="utf-8")
             template = template.replace(f"../{side}/var/", f"D:/iVistek/data/{side}/")
@@ -209,18 +205,28 @@ def build(
                     raise RuntimeError("pnpm is required to build the web interface")
                 subprocess.run([pnpm, "build"], cwd=ROOT / "server/web", check=True)
                 shutil.copytree(ROOT / "server/web/dist", staging / "web")
+            else:
+                shutil.copytree(
+                    ROOT / "station/src/ivistek_station/setup/static", staging / "setup"
+                )
+                (staging / "工位连接设置.cmd").write_text(
+                    '@echo off\n"%~dp0iVistek-station.exe" --setup %*\nif errorlevel 1 pause\n',
+                    encoding="ascii",
+                )
             clean = {
                 key: value
                 for key, value in os.environ.items()
                 if not key.upper().startswith("PYTHON")
                 and key not in {"VIRTUAL_ENV", "IVISTEK_WEB_DIR", "IVISTEK_STOP_FILE"}
             }
-            for role in roles:
+            for role in [f"iVistek-{side}", *roles]:
+                command = (
+                    [str(staging / f"{role}.exe")]
+                    if role.startswith("iVistek-")
+                    else [str(runtime / "python.exe"), "-I", "-B", str(staging / "launch.py"), role]
+                )
                 subprocess.run(
-                    [
-                        str(staging / f"{role}.exe"),
-                        "--help",
-                    ],
+                    [*command, "--help"],
                     cwd=staging,
                     env=clean,
                     check=True,

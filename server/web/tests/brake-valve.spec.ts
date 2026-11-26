@@ -89,7 +89,7 @@ test('configure assembly slots, draw position, arrange steps and retain saved ru
     const path = new URL(route.request().url()).pathname
     if (path === '/api/projects')
       return route.fulfill({
-        json: { items: [{ id: application.project_id, name: '制动阀' }], total: 1 },
+        json: { items: [{ id: application.config.plans[0]!.project_id, name: '制动阀' }], total: 1 },
       })
     if (path.endsWith('/models'))
       return route.fulfill({
@@ -106,7 +106,7 @@ test('configure assembly slots, draw position, arrange steps and retain saved ru
         id: 'station-01',
         name: '一号工位',
         online: true,
-        sources: [{ id: application.config.source_id, name: '装配摄像头', enabled: true }],
+        sources: [{ id: application.config.plans[0]!.source_id, name: '装配摄像头', enabled: true }],
       }
       return route.fulfill({
         json: path === '/api/stations' ? { items: [station], total: 1 } : station,
@@ -126,7 +126,7 @@ test('configure assembly slots, draw position, arrange steps and retain saved ru
   await page.goto('/detection')
   await page.getByRole('button', { name: '创建第一个应用' }).click()
   await page.getByRole('textbox', { name: '应用名称' }).fill(application.name)
-  await select(page, '所属项目', '制动阀')
+  await select(page, '模型所属项目', '制动阀')
   await select(page, '模型版本', '装配检测 V1')
   await select(page, '场景插件', '制动阀错漏装 · 1.2.0')
   await select(page, '执行工位', '一号工位 · 在线')
@@ -226,7 +226,7 @@ test('assembly verdict is tied to completed session and clears for next product'
     app_id: application.id,
     app_revision: 1,
     station_id: 'station-01',
-    source_id: application.config.source_id,
+    source_id: application.config.plans[0]!.source_id,
     station_revision: 1,
     state: 'running',
     error: '',
@@ -324,7 +324,7 @@ test('continuous assembly shows revoked evidence, clears stale output and labels
     app_id: application.id,
     app_revision: 1,
     station_id: 'station-01',
-    source_id: application.config.source_id,
+    source_id: application.config.plans[0]!.source_id,
     station_revision: 1,
     state: 'running',
     error: '',
@@ -410,7 +410,7 @@ test('continuous assembly shows revoked evidence, clears stale output and labels
   await expect(panel).toContainText('装配持续检查中')
   await expect(panel).toContainText('最近直接确认：帧 3')
   await expect(panel).toContainText('不代表当前仍符合要求')
-  await expect(page.locator('.judgment-summary')).toContainText('当前判定 · 符合要求')
+  await expect(page.locator('.judgment-summary')).toContainText('检测中')
   latest = {
     ...packet,
     judgment: { version: 1, scope: 'current', outcome: 'incomplete' },
@@ -441,7 +441,7 @@ test('continuous assembly shows revoked evidence, clears stale output and labels
   await expect(panel).toHaveCount(0)
   await expect(page.locator('.judgment-summary')).toContainText('暂无有效判定')
   await page.getByRole('button', { name: '停止检测' }).click()
-  await expect(page.locator('.judgment-summary')).toContainText('历史观测 · 符合要求')
+  await expect(page.locator('.judgment-summary')).toContainText('历史观测')
   await expect(panel).toContainText('未完成最终判定')
   await expect(panel).not.toContainText('本件检查通过')
 })

@@ -107,8 +107,8 @@ const label = (value: unknown) =>
 </template>
 <style scoped>
 .assembly-result {
-  border: 1px solid #dfe7f2;
-  background: white;
+  border: 1px solid var(--border);
+  background: var(--surface);
   border-radius: 8px;
   padding: 18px;
   display: grid;
@@ -122,12 +122,12 @@ const label = (value: unknown) =>
 h3 {
   font-size: 15px;
   margin: 0;
-  color: #34445a;
+  color: var(--text);
 }
 p {
   font-size: 12px;
   line-height: 1.7;
-  color: #607087;
+  color: var(--muted);
   margin: 0;
 }
 .progress {
@@ -135,15 +135,15 @@ p {
   flex-wrap: wrap;
   gap: 18px;
   font-size: 12px;
-  color: #7b8798;
+  color: var(--muted);
 }
 .parts {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
   gap: 8px;
 }
 .parts > div {
-  background: #f7f9fc;
+  background: var(--surface-soft);
   border-radius: 5px;
   padding: 10px 12px;
   display: grid;
@@ -152,24 +152,24 @@ p {
 }
 strong {
   font-weight: 500;
-  color: #8995a7;
+  color: var(--subtle);
 }
 strong.confirmed {
-  color: #25825a;
+  color: var(--success);
 }
 strong.conflict {
-  color: #bb6046;
+  color: var(--warning);
 }
 .revoked {
-  color: #bb6046;
+  color: var(--warning);
 }
 small,
 .record-note {
-  color: #8b97a9;
+  color: var(--subtle);
   font-size: 11px;
 }
 .completed-steps {
-  border-top: 1px solid #edf0f5;
+  border-top: 1px solid var(--border);
   padding-top: 12px;
 }
 </style>

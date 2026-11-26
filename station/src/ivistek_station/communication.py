@@ -258,6 +258,8 @@ class FieldBridge:
             return
         self.clients.add(task)
         watcher: asyncio.Task[None] | None = None
+        watched_command: FieldCommand | None = None
+        watched_session = ""
         send_lock = asyncio.Lock()
         rpc_lock = asyncio.Lock()
 
@@ -370,12 +372,40 @@ class FieldBridge:
                         self.metrics.last_reply_code = (
                             int(value.get("code", 503)) if value.get("type") == "error" else 200
                         )
+                    # A new start replaces the subscription on this connection. Deliver
+                    # the prior committed final decision before switching to its successor.
+                    if (
+                        command.type == "start"
+                        and value.get("type") == "snapshot"
+                        and watched_command is not None
+                        and value.get("replaces_session_id") == watched_session
+                    ):
+                        prior_query = watched_command.model_copy(
+                            update={
+                                "type": "status",
+                                "code": "",
+                                "product_id": "",
+                                "inspection_item": "",
+                                "attributes": {},
+                                "diagnostic_id": None,
+                                "include_image": False,
+                            }
+                        )
+                        prior = await asyncio.to_thread(self.invoke, prior_query, version)
+                        if (
+                            prior.get("session_id") == watched_session
+                            and prior.get("judgment", {}).get("scope") == "final"
+                        ):
+                            await output(prior)
+                    if command.diagnostic_id is not None:
+                        value = dict(value, diagnostic_id=command.diagnostic_id.hex)
                     await output(value)
                     if command.type in {"start", "subscribe"} and value.get("type") == "snapshot":
                         if watcher:
                             watcher.cancel()
                             await asyncio.gather(watcher, return_exceptions=True)
                             watcher = None
+                        watched_command, watched_session = command, str(value["session_id"])
                         if not value.get("terminal"):
                             watcher = asyncio.create_task(watch(command, str(value["event_id"])))
         except (ValueError, OSError, TimeoutError, ConnectionClosed):

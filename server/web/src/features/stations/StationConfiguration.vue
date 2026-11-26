@@ -58,7 +58,7 @@ function remove() {
   sources.value = sources.value.filter((source) => source.id !== selected.value)
   selected.value = sources.value[0]?.id ?? ''
 }
-function changeKind(kind: 'file' | 'rtsp') {
+function changeKind(kind: 'file' | 'rtsp' | 'image') {
   if (!current.value) return
   Object.assign(current.value, {
     kind,
@@ -152,7 +152,7 @@ function close() {
           >
         </div>
         <p class="configuration-help">
-          配置保存在平台，由工位执行。保存后打开预览，才会连接摄像头或播放视频。
+          配置保存在平台，由工位执行。保存后打开预览，才会连接摄像头、播放视频或读取图片。
         </p>
         <div v-if="sources.length" class="source-selector">
           <NSelect
@@ -185,26 +185,29 @@ function close() {
               :value="current.kind"
               :options="[
                 { label: '视频文件', value: 'file' },
+                { label: '图片文件', value: 'image' },
                 { label: 'RTSP 摄像头', value: 'rtsp' },
               ]"
               aria-label="来源类型"
               @update:value="changeKind"
           /></NFormItem>
-          <NFormItem :label="current.kind === 'file' ? '工位上的文件完整路径' : 'RTSP 地址'">
+          <NFormItem :label="current.kind !== 'rtsp' ? '工位上的文件完整路径' : 'RTSP 地址'">
             <NInput
               v-model:value="current.address"
               :maxlength="2048"
               :placeholder="
-                current.kind === 'file'
-                  ? 'D:\\Videos\\sample.mp4 或 /data/videos/sample.mp4'
-                  : 'rtsp://192.168.1.20:554/stream'
+                current.kind === 'image'
+                  ? 'D:\\Images\\sample.jpg 或 /data/images/sample.jpg'
+                  : current.kind === 'file'
+                    ? 'D:\\Videos\\sample.mp4 或 /data/videos/sample.mp4'
+                    : 'rtsp://192.168.1.20:554/stream'
               "
               :input-props="{ 'aria-label': '视频源地址' }"
             />
           </NFormItem>
           <p class="configuration-help">
             {{
-              current.kind === 'file'
+              current.kind !== 'rtsp'
                 ? '文件必须位于工位电脑上。分开部署时，这不是服务器或浏览器所在电脑的路径。'
                 : '地址中不填写账号密码；有认证的摄像头请在下面单独填写。'
             }}
@@ -286,7 +289,7 @@ function close() {
 }
 .source-editor-heading {
   justify-content: space-between;
-  border-top: 1px solid #e7ebf0;
+  border-top: 1px solid var(--border);
   padding-top: 16px;
 }
 h3 {
@@ -295,7 +298,7 @@ h3 {
 }
 small,
 .configuration-help {
-  color: #758195;
+  color: var(--muted);
   font-weight: normal;
 }
 .configuration-help {
@@ -330,8 +333,8 @@ small,
 }
 .configuration-empty {
   padding: 28px;
-  background: #f7f9fc;
+  background: var(--surface-soft);
   text-align: center;
-  color: #758195;
+  color: var(--muted);
 }
 </style>
