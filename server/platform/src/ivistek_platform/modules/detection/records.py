@@ -30,6 +30,7 @@ class RecordPolicy(BaseModel):
 class RecordQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     page: int = Field(default=1, ge=1, le=100000)
+    page_size: int = Field(default=20, ge=1, le=100)
     product_id: str = Field(default="", max_length=100)
     station: str = Field(default="", max_length=100)
     plan: str = Field(default="", max_length=100)
@@ -234,8 +235,8 @@ class Records:
             rows = connection.execute(
                 "SELECT * FROM detection_sessions"
                 + where
-                + " ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET ?",
-                [*parameters, (query.page - 1) * 20],
+                + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                [*parameters, query.page_size, (query.page - 1) * query.page_size],
             ).fetchall()
             items = []
             for row in rows:
@@ -267,24 +268,29 @@ class Records:
                         ),
                     }
                 )
-            return {"items": items, "total": total, "page": query.page, "page_size": 20}
+            return {
+                "items": items,
+                "total": total,
+                "page": query.page,
+                "page_size": query.page_size,
+            }
 
-    def events(self, session_id: str, page: int) -> dict[str, object]:
+    def events(self, session_id: str, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             row = self.require(connection, session_id)
             total = connection.execute(
                 "SELECT count(*) FROM detection_evidence WHERE session_id=?", (session_id,)
             ).fetchone()[0]
             items = connection.execute(
-                "SELECT id,sequence,reason,outcome,message,created_at,(jpeg IS NOT NULL) AS has_image FROM detection_evidence WHERE session_id=? ORDER BY id DESC LIMIT 20 OFFSET ?",
-                (session_id, (page - 1) * 20),
+                "SELECT id,sequence,reason,outcome,message,created_at,(jpeg IS NOT NULL) AS has_image FROM detection_evidence WHERE session_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                (session_id, page_size, (page - 1) * page_size),
             ).fetchall()
             return {
                 "items": [dict(item) for item in items],
                 "total": total,
                 "saved": row["evidence_saved"],
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def event(self, session_id: str, event_id: int) -> dict[str, object]:

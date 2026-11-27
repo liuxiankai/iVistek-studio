@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Clock3,
   Trash2,
+  Settings2,
 } from '@lucide/vue'
 import AppDialog from '../../components/AppDialog.vue'
 import { HttpError, message, request } from '../../lib/http'
@@ -28,6 +29,7 @@ import QualityPanel from '../annotations/QualityPanel.vue'
 import DatasetsPanel from '../datasets/DatasetsPanel.vue'
 import TrainingPanel from '../training/TrainingPanel.vue'
 import ValidationPanel from '../validation/ValidationPanel.vue'
+import AIJobsPage from '../ai/AIJobsPage.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -152,6 +154,17 @@ watch(
         <p v-if="project.description" class="project-description-line">{{ project.description }}</p>
       </div>
       <div class="project-header-actions">
+        <RouterLink v-slot="{ href, navigate }" custom :to="`/projects/${project.id}/settings`">
+          <NButton
+            tag="a"
+            size="small"
+            :href="href"
+            :type="tab === 'settings' ? 'primary' : 'default'"
+            secondary
+            @click="navigate"
+            ><Settings2 :size="14" />项目设置</NButton
+          >
+        </RouterLink>
         <NButton size="small" @click="exporting = true"><Download :size="14" />导出项目</NButton>
         <RouterLink
           v-if="project.image_count"
@@ -178,15 +191,14 @@ watch(
       此项目已归档，图片和类别仍可查看。需要继续编辑时，可在项目设置中恢复。
     </NAlert>
     <div class="project-workspace">
-      <ProjectTabs v-if="tab !== 'images'" :project-id="project.id" :tab="tab" />
+      <ProjectTabs :project-id="project.id" :tab="tab" />
       <div class="project-content">
         <ImagesPanel
           v-if="tab === 'images'"
           :key="`${project.id}-images`"
           :project="project"
           @changed="load(true)"
-          ><template #navigation><ProjectTabs :project-id="project.id" :tab="tab" /></template
-        ></ImagesPanel>
+        />
         <CategoriesPanel
           v-else-if="tab === 'categories'"
           :key="`${project.id}-categories`"
@@ -219,6 +231,12 @@ watch(
           v-else-if="tab === 'validation'"
           :key="`${project.id}-validation`"
           :project="project"
+        />
+        <AIJobsPage
+          v-else-if="tab === 'ai-tasks'"
+          :key="`${project.id}-ai`"
+          :project="project"
+          @saved="load(true)"
         />
         <div v-else class="settings-panels">
           <section class="settings-card">

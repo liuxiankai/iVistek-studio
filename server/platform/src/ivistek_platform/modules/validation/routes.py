@@ -26,8 +26,11 @@ def validation_routes(service: Validations) -> APIRouter:
         baseline: UUID,
         page: int = Query(1, ge=1),
         kind: ComparisonFilter = "all",
+        page_size: int = Query(24, ge=1, le=100),
     ) -> dict[str, object]:
-        return comparisons.compare(project_id, run_id, baseline.hex, page, kind)
+        return comparisons.compare(
+            project_id, run_id, baseline.hex, page, kind, page_size=page_size
+        )
 
     @router.post("/projects/{project_id}/validations/{run_id}/reviews")
     def add_reviews(project_id: str, run_id: str, values: ReviewAdd) -> dict[str, int]:
@@ -41,6 +44,7 @@ def validation_routes(service: Validations) -> APIRouter:
         run_id: UUID | None = None,
         search: str = Query("", max_length=200),
         focus: UUID | None = None,
+        page_size: int = Query(48, ge=1, le=100),
     ) -> dict[str, object]:
         return reviews.list(
             project_id,
@@ -49,6 +53,7 @@ def validation_routes(service: Validations) -> APIRouter:
             run_id.hex if run_id else None,
             search,
             focus.hex if focus else None,
+            page_size=page_size,
         )
 
     @router.get("/projects/{project_id}/reviews/{run_id}/{image_id}")
@@ -78,8 +83,10 @@ def validation_routes(service: Validations) -> APIRouter:
         return service.create(project_id, values)
 
     @router.get("/projects/{project_id}/validations")
-    def list_runs(project_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return service.list(project_id, page)
+    def list_runs(
+        project_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return service.list(project_id, page, page_size=page_size)
 
     @router.get("/projects/{project_id}/validations/{run_id}")
     def get(project_id: str, run_id: str) -> dict[str, object]:
@@ -96,8 +103,9 @@ def validation_routes(service: Validations) -> APIRouter:
         page: int = Query(1, ge=1),
         kind: ResultFilter = "all",
         category: UUID | None = None,
+        page_size: int = Query(24, ge=1, le=100),
     ) -> dict[str, object]:
-        return service.results(project_id, run_id, page, kind, category)
+        return service.results(project_id, run_id, page, kind, category, page_size=page_size)
 
     @router.get("/projects/{project_id}/validations/{run_id}/images/{image_id}")
     def image(project_id: str, run_id: str, image_id: str) -> dict[str, object]:

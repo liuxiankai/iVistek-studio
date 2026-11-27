@@ -173,21 +173,21 @@ class Validations:
         with self.db.connect() as connection:
             return summary(self.require(connection, project_id, run_id))
 
-    def list(self, project_id: str, page: int) -> dict[str, object]:
+    def list(self, project_id: str, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
             total = connection.execute(
                 "SELECT count(*) FROM validation_runs WHERE project_id=?", (project_id,)
             ).fetchone()[0]
             rows = connection.execute(
-                "SELECT * FROM validation_runs WHERE project_id=? ORDER BY created_at DESC,id LIMIT 20 OFFSET ?",
-                (project_id, (page - 1) * 20),
+                "SELECT * FROM validation_runs WHERE project_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+                (project_id, page_size, (page - 1) * page_size),
             )
             return {
                 "items": [summary(row) for row in rows],
                 "total": total,
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def cancel(self, project_id: str, run_id: str) -> dict[str, object]:
@@ -202,7 +202,13 @@ class Validations:
         return self.get(project_id, run_id)
 
     def results(
-        self, project_id: str, run_id: str, page: int, kind: ResultFilter, category: UUID | None
+        self,
+        project_id: str,
+        run_id: str,
+        page: int,
+        kind: ResultFilter,
+        category: UUID | None,
+        page_size: int = 24,
     ) -> dict[str, object]:
         with self.db.connect() as connection:
             self.require(connection, project_id, run_id)
@@ -231,8 +237,8 @@ class Validations:
                 f"SELECT count(*) FROM validation_results WHERE {where}", params
             ).fetchone()[0]
             rows = connection.execute(
-                f"SELECT * FROM validation_results WHERE {where} ORDER BY image_id LIMIT 24 OFFSET ?",
-                (*params, (page - 1) * 24),
+                f"SELECT * FROM validation_results WHERE {where} ORDER BY image_id LIMIT ? OFFSET ?",
+                (*params, page_size, (page - 1) * page_size),
             )
             items = []
             for row in rows:
@@ -247,7 +253,7 @@ class Validations:
                         "limit_reached": result["limit_reached"],
                     }
                 )
-            return {"items": items, "total": total, "page": page, "page_size": 24}
+            return {"items": items, "total": total, "page": page, "page_size": page_size}
 
     def result(self, project_id: str, run_id: str, image_id: str) -> dict[str, object]:
         with self.db.connect() as connection:

@@ -40,6 +40,7 @@ const initialized = ref(false)
 const planValidity = reactive<Record<string, boolean>>({})
 const routesError = computed(() => routeError(values.plans))
 const stationPage = ref(1),
+  stationPageSize = ref(20),
   stationTotal = ref(0)
 function addPlan() {
   let index = values.plans.length + 1
@@ -71,9 +72,12 @@ function signal(key: string) {
 async function loadStations() {
   const current = signal('stations')
   try {
-    const result = await request<Page<Station>>(`/stations?page=${stationPage.value}`, {
-      signal: current,
-    })
+    const result = await request<Page<Station>>(
+      `/stations?page=${stationPage.value}&page_size=${stationPageSize.value}`,
+      {
+        signal: current,
+      },
+    )
     if (!current.aborted) {
       stations.value = result.items
       stationTotal.value = result.total
@@ -171,7 +175,7 @@ async function save() {
     busy.value = false
   }
 }
-watch(stationPage, () => void loadStations())
+watch([stationPage, stationPageSize], () => void loadStations())
 void initialize()
 onUnmounted(() => controllers.forEach((controller) => controller.abort()))
 </script>
@@ -226,12 +230,18 @@ onUnmounted(() => controllers.forEach((controller) => controller.abort()))
                 aria-label="执行工位"
                 @update:value="stationChanged"
               /><PagePagination
-                v-if="stationTotal > 20"
+                v-if="stationTotal"
                 :page="stationPage"
-                :page-size="20"
+                :page-size="stationPageSize"
                 :total="stationTotal"
                 :busy="busy"
                 @change="stationPage = $event"
+                @size-change="
+                  ($event) => {
+                    stationPageSize = $event
+                    stationPage = 1
+                  }
+                "
               /></div
           ></NFormItem>
         </div>

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
+  if (!process.env.IVISTEK_LIVE) await page.route('**/api/system/ai', route => route.fulfill({ json: {revision:0,enabled:false,base_url:'',model:'',daily_requests:100,max_output_tokens:4096,has_key:false} }))
   if (!process.env.IVISTEK_LIVE) await page.route('**/api/detection/plugins/status', (route) => route.fulfill({ json: [] }))
 })
 

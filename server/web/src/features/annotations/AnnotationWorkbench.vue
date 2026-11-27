@@ -22,6 +22,7 @@ import {
 } from '@lucide/vue'
 import { message, request } from '../../lib/http'
 import AppDialog from '../../components/AppDialog.vue'
+import PagePagination from '../../components/PagePagination.vue'
 import {
   getProject,
   imageUrl,
@@ -37,6 +38,7 @@ import CategoryEditor from '../projects/CategoryEditor.vue'
 import CategoryDeleteDialog from '../projects/CategoryDeleteDialog.vue'
 import AnnotationCanvas from './AnnotationCanvas.vue'
 import AssistanceDialog from './AssistanceDialog.vue'
+import AIJobsDialog from '../ai/AIJobsDialog.vue'
 import { stateLabels, type AnnotationState, type Box, type Quality } from './api'
 import { useAnnotation } from './useAnnotation'
 import AnnotationReview from '../validation/AnnotationReview.vue'
@@ -52,6 +54,8 @@ const deletingImage = ref<WorkbenchImage | null>(null),
 const reviewRun = typeof route.query.review === 'string' ? route.query.review : ''
 type WorkbenchImage = DataImage & { review?: ReviewImage['review'] }
 const reviewBusy = ref(false)
+const aiAssisting = ref(false)
+const aiUpdated = ref(false)
 const assisting = ref(false),
   assistanceModel = ref('')
 const project = ref<Project>(),
@@ -87,6 +91,7 @@ const previousAnnotation = ref<{ imageId: string; filename: string; objects: Box
 const inheriting = ref(false)
 const qualityFilter = ref(route.query.quality === 'tiny' ? 'tiny' : '')
 const deletedImageIds = new Set<string>()
+const pageSize = ref(48)
 const page = ref(1),
   total = ref(0),
   busy = ref(true),
@@ -133,6 +138,7 @@ const readonly = computed(
     recovery.value ||
     reviewBusy.value ||
     assisting.value ||
+    aiAssisting.value ||
     inheriting.value ||
     !!deletingImage.value ||
     deletingBusy.value ||
@@ -181,10 +187,10 @@ const states = [
   { label: '全部图片', value: '' },
   ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
 ]
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 48)))
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 const imagePosition = computed(() => {
   const index = images.value.findIndex((image) => image.id === current.value?.id)
-  return index < 0 ? null : (page.value - 1) * 48 + index + 1
+  return index < 0 ? null : (page.value - 1) * pageSize.value + index + 1
 })
 const confirmed = computed(() =>
   quality.value ? quality.value.states.completed + quality.value.states.empty : 0,
@@ -265,7 +271,7 @@ async function refreshQuality() {
 async function flush() {
   if (inheriting.value) return false
   if (deletingImage.value || deletingBusy.value) return false
-  if (assisting.value) return false
+  if (assisting.value || aiAssisting.value) return false
   if (reviewBusy.value) return false
   if (categoryEditor.value !== undefined || categoryDeleting.value) return false
   if (interaction.value || busy.value || loading.value) return false
@@ -318,6 +324,7 @@ async function list(
   initial = false,
   preferred?: string | null,
   edge: 'first' | 'last' = 'first',
+  size = pageSize.value,
 ) {
   if (!initial) {
     if (changing) return
@@ -332,7 +339,7 @@ async function list(
   try {
     const query = new URLSearchParams({
       page: String(target),
-      page_size: '48',
+      page_size: String(size),
       search: search.value,
       annotation_state: filter.value,
       quality: qualityFilter.value,
@@ -349,6 +356,7 @@ async function list(
     images.value = result.items
     total.value = result.total
     page.value = result.page
+    pageSize.value = size
     if (!result.items.length && target > 1) {
       await list(target - 1, true, preferred ?? null, edge)
       return
@@ -479,6 +487,38 @@ async function assist() {
   if (readonly.value || interaction.value || conflict.value || current.value?.id !== imageId) return
   assisting.value = true
 }
+async function openAI() {
+  if (readonly.value || interaction.value || conflict.value || !current.value) return
+  const id = current.value.id
+  if (!(await flush()) || current.value?.id !== id) return
+  aiUpdated.value = false
+  aiAssisting.value = true
+}
+async function closeAI() {
+  aiAssisting.value = false
+  if (aiUpdated.value && current.value) {
+    await session.load(current.value.id)
+    void refreshQuality()
+  }
+}
+async function referenceFromBox() {
+  if (!chosen.value || readonly.value || !(await flush()) || !current.value) return
+  const box = chosen.value
+  if (!box) return
+  try {
+    await request(`${projectPath(projectId)}/categories/${box.category_id}/ai/from-annotation`, {
+      method: 'POST',
+      body: JSON.stringify({
+        image_id: current.value.id,
+        box_id: box.id,
+        annotation_revision: session.revision.value,
+      }),
+    })
+    notices.success('??????????????????????????')
+  } catch (e) {
+    notices.error(message(e))
+  }
+}
 function adoptAssistance(boxes: Box[], modelId: string) {
   if (!assisting.value || !current.value || conflict.value || recovery.value) return
   if (draft.value.objects.length + boxes.length > 2000) return
@@ -523,7 +563,7 @@ function key(event: KeyboardEvent) {
   if (event.isComposing) return
   if (inheriting.value) return
   if (deletingImage.value || deletingBusy.value) return
-  if (assisting.value) return
+  if (assisting.value || aiAssisting.value) return
   if (reviewBusy.value) return
   if (categoryEditor.value !== undefined || categoryDeleting.value) return
   if (
@@ -666,7 +706,21 @@ onUnmounted(() => {
         @click="inheritPrevious"
         ><Copy :size="15" />沿用上一张 <kbd>R</kbd></NButton
       >
+      <NButton :disabled="readonly || interaction || !current || conflict" @click="openAI"
+        >AI 样例标注</NButton
+      >
+      <NButton :disabled="readonly || interaction || !chosen || conflict" @click="referenceFromBox"
+        >选中框设为样例</NButton
+      >
     </header>
+    <AIJobsDialog
+      v-if="aiAssisting && current"
+      :project-id="projectId"
+      :image-ids="[current.id]"
+      current-only
+      @close="closeAI"
+      @saved="aiUpdated = true"
+    />
     <AssistanceDialog
       v-if="assisting && current"
       :project-id="projectId"
@@ -790,29 +844,22 @@ onUnmounted(() => {
                     ? reviewLabels[image.review.status]
                     : stateLabels[image.annotation_state || 'unannotated']
                 }}<span class="annotation-file-index">{{
-                  String((page - 1) * 48 + index + 1).padStart(3, '0')
+                  String((page - 1) * pageSize + index + 1).padStart(3, '0')
                 }}</span></small
               ></span
             >
           </button>
           <p v-if="!busy && !images.length" class="muted">没有匹配的图片。</p>
         </div>
-        <div class="annotation-list-pages">
-          <NButton
-            size="small"
-            :disabled="busy || page <= 1"
-            aria-label="上一组图片"
-            @click="list(page - 1)"
-            ><ChevronLeft :size="15" /></NButton
-          ><span>第 {{ page }} / {{ pageCount }} 页</span
-          ><NButton
-            size="small"
-            :disabled="busy || page >= pageCount"
-            aria-label="下一组图片"
-            @click="list(page + 1)"
-            ><ChevronRight :size="15"
-          /></NButton>
-        </div>
+        <PagePagination
+          class="annotation-pagination"
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :busy="busy || interaction"
+          @change="list($event)"
+          @size-change="list(1, false, null, 'first', $event)"
+        />
       </aside>
       <section class="annotation-center">
         <AnnotationCanvas

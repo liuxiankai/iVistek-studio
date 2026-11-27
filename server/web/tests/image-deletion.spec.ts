@@ -303,7 +303,7 @@ test('bulk deletion retains exact selection on retry and reports protected image
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
   await page
-    .getByRole('link', { name: '标注类别', exact: true })
+    .getByRole('link', { name: '类别与样例', exact: true })
     .evaluate((element) => (element as HTMLElement).click())
   await expect(page).toHaveURL(`/projects/${projectId}/images`)
   release()
@@ -391,7 +391,7 @@ test('bulk annotation clearing confirms exact scope, retries the same revisions 
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
   await page
-    .getByRole('link', { name: '标注类别', exact: true })
+    .getByRole('link', { name: '类别与样例', exact: true })
     .evaluate((element) => (element as HTMLElement).click())
   await expect(page).toHaveURL(`/projects/${projectId}/images`)
   release()

@@ -26,8 +26,12 @@ def detection_routes(repository: Repository, service: Detections) -> APIRouter:
         return repository.records.save_policy(values)
 
     @router.get("/records/{session_id}/evidence")
-    def evidence(session_id: UUID, page: int = Query(1, ge=1, le=100000)) -> dict[str, object]:
-        return repository.records.events(session_id.hex, page)
+    def evidence(
+        session_id: UUID,
+        page: int = Query(1, ge=1, le=100000),
+        page_size: int = Query(20, ge=1, le=100),
+    ) -> dict[str, object]:
+        return repository.records.events(session_id.hex, page, page_size=page_size)
 
     @router.get("/records/{session_id}/evidence/{event_id}")
     def evidence_detail(session_id: UUID, event_id: int, response: Response) -> dict[str, object]:
@@ -47,8 +51,10 @@ def detection_routes(repository: Repository, service: Detections) -> APIRouter:
         return repository.model_categories(project_id.hex, model_id.hex)
 
     @router.get("/apps")
-    def applications(page: int = Query(1, ge=1)) -> dict[str, object]:
-        return repository.list_apps(page)
+    def applications(
+        page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return repository.list_apps(page, page_size=page_size)
 
     @router.post("/apps", status_code=201)
     def create(values: ApplicationInput) -> dict[str, object]:
@@ -78,8 +84,10 @@ def detection_routes(repository: Repository, service: Detections) -> APIRouter:
         return repository.resolve(app_id, values)
 
     @router.get("/apps/{app_id}/sessions")
-    def sessions(app_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return repository.sessions(app_id, page)
+    def sessions(
+        app_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return repository.sessions(app_id, page, page_size=page_size)
 
     @router.get("/sessions/{session_id}")
     def session(session_id: str) -> dict[str, object]:

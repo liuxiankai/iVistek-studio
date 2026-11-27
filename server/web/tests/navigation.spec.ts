@@ -1,0 +1,53 @@
+import { expect, test } from '@playwright/test'
+
+const id = 'a'.repeat(32)
+test('project navigation groups pages, preserves old URLs and separates settings from status', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === `/api/projects/${id}`) return route.fulfill({ json: {
+      id, name: '导航验收项目', task: 'detect', description: '', archived: false,
+      image_count: 0, category_count: 0, created_at: '2026-11-26', updated_at: '2026-11-26',
+    } })
+    if (path.endsWith('/imports') || path.endsWith('/categories') || path.endsWith('/plugins/status') || path.endsWith('/ai/jobs')) return route.fulfill({ json: [] })
+    if (path.endsWith('/ai/policy')) return route.fulfill({ json: { allowed: false } })
+    if (path === '/api/system/ai') return route.fulfill({ json: { revision: 0, enabled: false, base_url: '', model: '', daily_requests: 100, max_output_tokens: 4096, has_key: false } })
+    if (path === '/api/system') return route.fulfill({ json: { services: [] } })
+    return route.fulfill({ json: { items: [], page: 1, page_size: 20, total: 0 } })
+  })
+  await page.goto(`/projects/${id}/images`)
+  const main = page.getByRole('navigation', { name: '项目导航', exact: true })
+  await expect(main.getByRole('link')).toHaveText(['数据与标注', '类别与样例', '数据集版本', '模型开发', 'AI 任务'])
+  await expect(page.getByRole('navigation', { name: '现场检测导航' }).getByRole('link')).toHaveText(['检测应用', '检测记录', '工位管理'])
+  await page.getByRole('link', { name: '导入记录', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${id}/imports$`))
+  await expect(main.getByRole('link', { name: '数据与标注' })).toHaveClass(/active/)
+  await expect(page.getByRole('navigation', { name: '当前位置' })).toContainText('导航验收项目')
+  await expect(page).toHaveTitle('导入记录 · iVistek Studio')
+  await main.getByRole('link', { name: '类别与样例' }).click()
+  await expect(page.getByRole('button', { name: '添加类别', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveTitle('导入记录 · iVistek Studio')
+  await page.goto(`/projects/${id}/training`)
+  await expect(main.getByRole('link', { name: '模型开发' })).toHaveClass(/active/)
+  await expect(page.getByRole('navigation', { name: '模型开发导航' }).getByRole('link')).toHaveText(['训练与模型', '模型验证'])
+  await page.getByRole('link', { name: '模型验证', exact: true }).click()
+  await expect(page).toHaveTitle('模型验证 · iVistek Studio')
+  await page.reload()
+  await expect(main.getByRole('link', { name: '模型开发' })).toHaveClass(/active/)
+  await main.getByRole('link', { name: 'AI 任务' }).click()
+  await expect(page.getByRole('region', { name: '项目 AI 任务' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.screenshot({ path: 'var/verification/navigation-ai-tasks.png', fullPage: true })
+  await page.getByRole('link', { name: '项目设置', exact: true }).click()
+  await expect(page.getByRole('button', { name: '编辑项目', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '系统设置', exact: true }).click()
+  await expect(page.getByPlaceholder('密钥仅保存在服务端')).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '系统设置', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '运行状态', exact: true }).click()
+  await expect(page.getByPlaceholder('密钥仅保存在服务端')).toHaveCount(0)
+  expect(errors).toEqual([])
+})

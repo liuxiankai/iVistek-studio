@@ -19,6 +19,7 @@ const filters = ref({ product_id: '', station: '', plan: '', state: '', verdict:
 const dates = ref<[number, number] | null>(null)
 const applied = ref(new URLSearchParams()),
   page = ref(1),
+  pageSize = ref(20),
   items = ref<RecordSummary[]>([]),
   total = ref(0)
 const loading = ref(false),
@@ -38,6 +39,7 @@ async function load() {
   total.value = 0
   const query = new URLSearchParams(applied.value)
   query.set('page', String(page.value))
+  query.set('page_size', String(pageSize.value))
   try {
     const result = await request<Page<RecordSummary>>(`/detection/records?${query}`, {
       signal: current.signal,
@@ -72,7 +74,7 @@ function close() {
   delete query.session
   void router.replace({ query })
 }
-watch(page, () => void load(), { immediate: true })
+watch([page, pageSize], () => void load(), { immediate: true })
 onUnmounted(() => controller?.abort())
 </script>
 <template>
@@ -212,10 +214,16 @@ onUnmounted(() => controller?.abort())
   </div>
   <PagePagination
     :page="page"
-    :page-size="20"
+    :page-size="pageSize"
     :total="total"
     :busy="loading"
     @change="page = $event"
+    @size-change="
+      ($event) => {
+        pageSize = $event
+        page = 1
+      }
+    "
   />
   <RecordDetail v-if="selected" :key="selected" :session-id="selected" @close="close" />
   <RecordPolicyDialog v-if="settings" @close="settings = false" @saved="load" />

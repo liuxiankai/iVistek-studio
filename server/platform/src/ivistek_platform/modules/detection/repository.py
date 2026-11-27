@@ -81,11 +81,14 @@ class Repository:
             raise BusinessError(404, "检测会话不存在")
         return row
 
-    def list_apps(self, page: int) -> dict[str, object]:
+    def list_apps(self, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             rows = connection.execute(
-                "SELECT * FROM detection_apps WHERE deleted_at IS NULL ORDER BY created_at DESC,id LIMIT 20 OFFSET ?",
-                ((page - 1) * 20,),
+                "SELECT * FROM detection_apps WHERE deleted_at IS NULL ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+                (
+                    page_size,
+                    (page - 1) * page_size,
+                ),
             )
             return {
                 "items": [application(row) for row in rows],
@@ -93,7 +96,7 @@ class Repository:
                     "SELECT count(*) FROM detection_apps WHERE deleted_at IS NULL"
                 ).fetchone()[0],
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def get(self, app_id: str) -> dict[str, object]:
@@ -432,12 +435,12 @@ class Repository:
         with self.db.connect() as connection:
             return session(self.require_session(connection, identifier))
 
-    def sessions(self, app_id: str, page: int) -> dict[str, object]:
+    def sessions(self, app_id: str, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             self.require(connection, app_id)
             rows = connection.execute(
-                "SELECT * FROM detection_sessions WHERE app_id=? ORDER BY created_at DESC,id LIMIT 20 OFFSET ?",
-                (app_id, (page - 1) * 20),
+                "SELECT * FROM detection_sessions WHERE app_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+                (app_id, page_size, (page - 1) * page_size),
             )
             return {
                 "items": [session(row) for row in rows],
@@ -445,7 +448,7 @@ class Repository:
                     "SELECT count(*) FROM detection_sessions WHERE app_id=?", (app_id,)
                 ).fetchone()[0],
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def finish(

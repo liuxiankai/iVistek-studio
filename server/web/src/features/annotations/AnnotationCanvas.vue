@@ -6,16 +6,22 @@ import { categoryLabel, type Category } from '../projects/api'
 import type { Box } from './api'
 import DrawCategoryPicker from './DrawCategoryPicker.vue'
 
-const props = defineProps<{
-  src: string
-  width: number
-  height: number
-  boxes: Box[]
-  categories: Pick<Category, 'id' | 'name' | 'description' | 'color'>[]
-  category: string
-  selected: string
-  readonly: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    src: string
+    width: number
+    height: number
+    boxes: Box[]
+    categories: Pick<Category, 'id' | 'name' | 'description' | 'color'>[]
+    category: string
+    selected: string
+    readonly: boolean
+    contextBoxes?: Box[]
+    candidateStyle?: boolean
+    allowDraw?: boolean
+  }>(),
+  { allowDraw: true, contextBoxes: () => [] },
+)
 const emit = defineEmits<{
   change: [boxes: Box[]]
   select: [id: string]
@@ -29,7 +35,7 @@ const size = ref({ width: 1, height: 1 }),
   pan = ref({ x: 0, y: 0 })
 const ready = ref(false),
   failed = ref(false),
-  tool = ref<'select' | 'draw' | 'pan'>('draw')
+  tool = ref<'select' | 'draw' | 'pan'>(props.allowDraw === false ? 'select' : 'draw')
 const space = ref(false),
   preview = ref<Box[] | null>(null)
 const display = computed(() => preview.value ?? props.boxes)
@@ -97,7 +103,7 @@ function begin(event: PointerEvent, target = '', corner?: Corner) {
     emit('select', target)
     return
   }
-  if (type === 'draw' && !props.category) return
+  if (type === 'draw' && (!props.category || props.allowDraw === false)) return
   const start = point(event)
   if (!isPan && (start.x < 0 || start.y < 0 || start.x > 1 || start.y > 1)) return
   event.preventDefault()
@@ -228,7 +234,7 @@ function key(event: KeyboardEvent) {
   }
   if (event.type !== 'keydown' || event.ctrlKey || event.metaKey || event.altKey) return
   if (event.key.toLowerCase() === 'v') tool.value = 'select'
-  if (event.key.toLowerCase() === 'b') tool.value = 'draw'
+  if (event.key.toLowerCase() === 'b' && props.allowDraw !== false) tool.value = 'draw'
   if (event.key.toLowerCase() === 'h') tool.value = 'pan'
   if (event.key === 'Escape') finish(undefined, true)
 }
@@ -293,7 +299,7 @@ defineExpose({ fit })
           size="small"
           :type="tool === 'draw' ? 'primary' : 'default'"
           :secondary="tool === 'draw'"
-          :disabled="readonly || !category"
+          :disabled="readonly || !category || allowDraw === false"
           title="矩形标注（B）"
           aria-label="画框工具"
           @click="tool = 'draw'"
@@ -350,6 +356,29 @@ defineExpose({ fit })
             @error="failed = true"
           />
           <template v-if="ready">
+            <g v-for="box in contextBoxes ?? []" :key="`context-${box.id}`" pointer-events="none">
+              <rect
+                :x="box.x * width"
+                :y="box.y * height"
+                :width="box.width * width"
+                :height="box.height * height"
+                fill="none"
+                stroke="#94a3b8"
+                stroke-width="1.5"
+                vector-effect="non-scaling-stroke"
+              />
+              <text
+                :x="box.x * width"
+                :y="Math.max(14 / scale, box.y * height - 5 / scale)"
+                :font-size="12 / scale"
+                fill="#64748b"
+                stroke="white"
+                :stroke-width="3 / scale"
+                paint-order="stroke"
+              >
+                {{ label(box.category_id) }} · 已有
+              </text>
+            </g>
             <g
               v-for="box in display"
               :key="box.id"
@@ -364,6 +393,7 @@ defineExpose({ fit })
                 :fill="color(box.category_id)"
                 :fill-opacity="box.id === selected ? 0.15 : 0.05"
                 :stroke="color(box.category_id)"
+                :stroke-dasharray="candidateStyle ? '6 3' : undefined"
                 :stroke-width="box.id === selected ? 2.5 : 1.5"
                 vector-effect="non-scaling-stroke"
               />
@@ -442,7 +472,13 @@ defineExpose({ fit })
     />
     <div class="canvas-caption">
       <span>{{ width }} × {{ height }} px</span
-      ><span>{{ readonly ? '滚轮缩放 · 空格平移' : 'B 画框 · V 选择 · 滚轮缩放 · 空格平移' }}</span>
+      ><span>{{
+        readonly
+          ? '滚轮缩放 · 空格平移'
+          : allowDraw
+            ? 'B 画框 · V 选择 · 滚轮缩放 · 空格平移'
+            : 'V 选择 · 滚轮缩放 · 空格平移'
+      }}</span>
     </div>
   </div>
 </template>

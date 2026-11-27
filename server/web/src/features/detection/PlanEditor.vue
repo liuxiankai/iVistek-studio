@@ -41,7 +41,8 @@ const sourceOptions = computed(() =>
 const categories = ref<DetectionCategory[]>([]),
   models = ref<ModelVersion[]>([]),
   total = ref(0),
-  page = ref(1)
+  page = ref(1),
+  pageSize = ref(20)
 const loading = ref(false),
   error = ref(''),
   attributesValid = ref(true)
@@ -134,7 +135,7 @@ async function loadModels() {
   if (!plan.value.project_id) return
   try {
     const response = await request<Page<ModelVersion>>(
-      `/projects/${plan.value.project_id}/models?page=${page.value}`,
+      `/projects/${plan.value.project_id}/models?page=${page.value}&page_size=${pageSize.value}`,
       { signal: current.signal },
     )
     if (!current.signal.aborted) {
@@ -174,7 +175,7 @@ watch(
   },
   { immediate: true },
 )
-watch(page, () => void loadModels())
+watch([page, pageSize], () => void loadModels())
 watch(
   [() => plan.value.project_id, () => plan.value.model_id, () => plan.value.plugin_id],
   () => void loadCategories(),
@@ -262,12 +263,18 @@ void loadProjects()
             placeholder="选择训练完成的模型"
           />
           <PagePagination
-            v-if="total > 20"
+            v-if="total"
             :page="page"
-            :page-size="20"
+            :page-size="pageSize"
             :total="total"
             :busy="disabled"
             @change="page = $event"
+            @size-change="
+              ($event) => {
+                pageSize = $event
+                page = 1
+              }
+            "
           /></div
       ></NFormItem>
     </div>

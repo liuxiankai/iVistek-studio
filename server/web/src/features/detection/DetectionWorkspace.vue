@@ -25,6 +25,7 @@ import {
 const toast = useMessage()
 const apps = ref<Application[]>([]),
   page = ref(1),
+  pageSize = ref(20),
   total = ref(0),
   selected = ref(''),
   loading = ref(false),
@@ -35,6 +36,7 @@ const creating = ref(false),
   sessions = ref<Session[]>([]),
   sessionId = ref(''),
   sessionPage = ref(1),
+  sessionPageSize = ref(20),
   sessionTotal = ref(0)
 const result = ref<DetectionResult | null>(null),
   liveError = ref('')
@@ -138,9 +140,12 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const response = await request<Page<Application>>(`/detection/apps?page=${page.value}`, {
-      signal: current.signal,
-    })
+    const response = await request<Page<Application>>(
+      `/detection/apps?page=${page.value}&page_size=${pageSize.value}`,
+      {
+        signal: current.signal,
+      },
+    )
     if (current.signal.aborted) return
     apps.value = response.items
     total.value = response.total
@@ -160,7 +165,7 @@ async function loadSessions() {
   sessionController = current
   try {
     const response = await request<Page<Session>>(
-      `/detection/apps/${selected.value}/sessions?page=${sessionPage.value}`,
+      `/detection/apps/${selected.value}/sessions?page=${sessionPage.value}&page_size=${sessionPageSize.value}`,
       { signal: current.signal, timeoutMs: 5000 },
     )
     if (current.signal.aborted) return
@@ -365,7 +370,7 @@ function visibility() {
   resetFrames()
 }
 document.addEventListener('visibilitychange', visibility)
-watch(page, () => void load(), { immediate: true })
+watch([page, pageSize], () => void load(), { immediate: true })
 watch(selected, () => {
   sessionFresh.value = false
   running.value = undefined
@@ -375,7 +380,7 @@ watch(selected, () => {
   sessionTotal.value = 0
   void loadSessions()
 })
-watch(sessionPage, () => void loadSessions())
+watch([sessionPage, sessionPageSize], () => void loadSessions())
 watch([sessionId, viewingLive, displayMode], resetFrames)
 watch(
   () => `${session.value?.id}:${session.value?.state}:${session.value?.last_result.sequence}`,
@@ -433,12 +438,18 @@ onUnmounted(() => {
                 aria-label="切换检测应用"
               />
               <PagePagination
-                v-if="total > 20"
+                v-if="total"
                 :page="page"
-                :page-size="20"
+                :page-size="pageSize"
                 :total="total"
                 :busy="busy || loading"
                 @change="page = $event"
+                @size-change="
+                  ($event) => {
+                    pageSize = $event
+                    page = 1
+                  }
+                "
               />
             </div>
             <p>
@@ -722,11 +733,17 @@ onUnmounted(() => {
           }}。
         </p>
         <PagePagination
-          v-if="sessionTotal > 20"
+          v-if="sessionTotal"
           :page="sessionPage"
-          :page-size="20"
+          :page-size="sessionPageSize"
           :total="sessionTotal"
           @change="sessionPage = $event"
+          @size-change="
+            ($event) => {
+              sessionPageSize = $event
+              sessionPage = 1
+            }
+          "
         />
       </section>
     </section>

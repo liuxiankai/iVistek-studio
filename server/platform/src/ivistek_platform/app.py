@@ -20,8 +20,14 @@ from ivistek_runtime.local_connection import publish
 from pydantic import BaseModel
 
 from .infrastructure.database import Database
+from .modules.ai.resources import Resources as AIResources
+from .modules.ai.routes import ai_routes
+from .modules.ai.service import AIAssistance
 from .modules.annotations.assistance import Assistance, assistance_routes
 from .modules.api import routes
+from .modules.assistant.routes import assistant_routes
+from .modules.assistant.service import Assistant
+from .modules.assistant.tools import Tools as AssistantTools
 from .modules.data.service import DataService
 from .modules.data.storage import ImageFiles
 from .modules.datasets.routes import dataset_routes
@@ -63,6 +69,7 @@ def create_app(config: Deployment) -> FastAPI:
     projects = Projects(database)
     files = ImageFiles(root / "images")
     data = DataService(database, files)
+    ai = AIAssistance(AIResources(database, files, root / "ai"))
     transfers = ProjectTransfers(database, files, root / "project-transfers")
     deletion = ProjectDeletion(database, root)
     datasets = Datasets(database, files)
@@ -76,6 +83,10 @@ def create_app(config: Deployment) -> FastAPI:
     )
     assistance = Assistance(
         training, files, InferenceClient(config.targets()["inference"].endpoint)
+    )
+    assistant = Assistant(
+        ai.resources,
+        AssistantTools(projects, data, datasets, training, validations, ai),
     )
     detection_repository = DetectionRepository(database, Plugins())
     detection = Detections(
@@ -105,9 +116,13 @@ def create_app(config: Deployment) -> FastAPI:
                 training.start()
                 validations.start()
                 detection.start()
+                ai.start()
+                assistant.start()
                 with publish(config.nodes["platform"]):
                     yield
             finally:
+                await asyncio.to_thread(assistant.close)
+                await asyncio.to_thread(ai.close)
                 await asyncio.to_thread(deletion.close)
                 await asyncio.to_thread(transfers.close)
                 await asyncio.to_thread(assistance.close)
@@ -124,6 +139,8 @@ def create_app(config: Deployment) -> FastAPI:
     app.include_router(training_routes(training))
     app.include_router(validation_routes(validations))
     app.include_router(assistance_routes(assistance))
+    app.include_router(ai_routes(ai))
+    app.include_router(assistant_routes(assistant))
     app.include_router(station_routes(stations, config.nodes["platform"]))
     app.include_router(pairing_routes(pairing))
     app.include_router(detection_routes(detection_repository, detection))

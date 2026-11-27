@@ -538,7 +538,7 @@ main {
   background: var(--accent-soft);
   font-weight: 600;
 }
-.project-workspace > .project-tabs {
+.project-workspace > .project-navigation {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 20px;
@@ -1532,7 +1532,6 @@ main.is-annotation {
 .annotation-state-dot[data-state='empty'] {
   background: var(--success);
 }
-.annotation-list-pages,
 .annotation-image-nav {
   display: flex;
   justify-content: space-between;
@@ -2137,4 +2136,13 @@ main.is-annotation {
   .training-detail {
     min-width: 0;
   }
+}
+
+.annotation-pagination {
+  flex-shrink: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.annotation-pagination .pagination-controls {
+  margin-left: 0;
 }

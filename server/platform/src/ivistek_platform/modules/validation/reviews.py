@@ -120,6 +120,7 @@ class Reviews:
         run_id: str | None,
         search: str,
         focus: str | None = None,
+        page_size: int = 48,
     ) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
@@ -150,7 +151,7 @@ class Reviews:
                 ).fetchone()
                 if not location:
                     raise BusinessError(404, "此图片不在当前复核列表中")
-                page = (location[0] - 1) // 48 + 1
+                page = (location[0] - 1) // page_size + 1
             total = (
                 totals["total"]
                 if status == "all"
@@ -162,14 +163,14 @@ class Reviews:
                 SELECT
                 + JOIN
                 + where
-                + " ORDER BY q.created_at,q.run_id,q.image_id LIMIT 48 OFFSET ?",
-                (*args, (page - 1) * 48),
+                + " ORDER BY q.created_at,q.run_id,q.image_id LIMIT ? OFFSET ?",
+                (*args, page_size, (page - 1) * page_size),
             )
             return {
                 "items": [review_item(row) for row in rows],
                 "total": total,
                 "page": page,
-                "page_size": 48,
+                "page_size": page_size,
                 "counts": {
                     "total": totals["total"],
                     "pending": totals["pending"],

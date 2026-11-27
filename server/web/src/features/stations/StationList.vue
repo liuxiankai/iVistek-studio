@@ -18,6 +18,7 @@ const items = ref<Station[]>([]),
   selected = ref(''),
   sourceId = ref(''),
   page = ref(1),
+  pageSize = ref(20),
   total = ref(0),
   error = ref(''),
   loading = ref(true)
@@ -37,10 +38,13 @@ async function load() {
   const current = new AbortController()
   controller = current
   try {
-    const result = await request<Page<Station>>(`/stations?page=${page.value}`, {
-      signal: current.signal,
-      timeoutMs: 5000,
-    })
+    const result = await request<Page<Station>>(
+      `/stations?page=${page.value}&page_size=${pageSize.value}`,
+      {
+        signal: current.signal,
+        timeoutMs: 5000,
+      },
+    )
     if (current.signal.aborted) return
     items.value = result.items
     total.value = result.total
@@ -86,7 +90,7 @@ watch(selected, () => {
   communication.value = false
   diagnostics.value = false
 })
-watch(page, () => void load(), { immediate: true })
+watch([page, pageSize], () => void load(), { immediate: true })
 onUnmounted(() => {
   disposed = true
   controller?.abort()
@@ -136,10 +140,16 @@ onUnmounted(() => {
         /></button
       ><PagePagination
         :page="page"
-        :page-size="20"
+        :page-size="pageSize"
         :total="total"
         :busy="loading"
         @change="page = $event"
+        @size-change="
+          ($event) => {
+            pageSize = $event
+            page = 1
+          }
+        "
       />
     </aside>
     <section v-if="station" class="station-detail">

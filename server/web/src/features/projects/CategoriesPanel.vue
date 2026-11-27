@@ -6,6 +6,8 @@ import { message, request } from '../../lib/http'
 import { projectPath, type Category, type Project } from './api'
 import CategoryEditor from './CategoryEditor.vue'
 import CategoryDeleteDialog from './CategoryDeleteDialog.vue'
+import ReferenceEditor from '../ai/ReferenceEditor.vue'
+const referenceCategory = ref<Category>()
 const props = defineProps<{ project: Project }>()
 const emit = defineEmits<{ changed: [] }>()
 const items = ref<Category[]>([]),
@@ -85,6 +87,13 @@ onMounted(load)
                 text
                 type="primary"
                 :disabled="project.archived"
+                @click="referenceCategory = item"
+                >AI 参考资料</NButton
+              >
+              <NButton
+                text
+                type="primary"
+                :disabled="project.archived"
                 :aria-label="`编辑类别 ${item.name}`"
                 @click="editing = item"
                 ><Pencil :size="14" />编辑</NButton
@@ -109,6 +118,12 @@ onMounted(load)
     :categories="items"
     @close="editing = undefined"
     @saved="saved"
+  />
+  <ReferenceEditor
+    v-if="referenceCategory"
+    :project-id="project.id"
+    :category="referenceCategory"
+    @close="referenceCategory = undefined"
   />
   <CategoryDeleteDialog
     v-if="deleting"

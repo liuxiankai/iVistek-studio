@@ -114,7 +114,9 @@ class DataService:
             ]
         return [self.batch(project_id, identifier) for identifier in ids]
 
-    def issues(self, project_id: str, batch_id: str, page: int) -> dict[str, object]:
+    def issues(
+        self, project_id: str, batch_id: str, page: int, page_size: int = 50
+    ) -> dict[str, object]:
         with self.db.connect() as connection:
             self._batch(connection, project_id, batch_id)
             where = " FROM import_items WHERE batch_id=? AND state IN ('failed','duplicate')"
@@ -122,8 +124,8 @@ class DataService:
             rows = connection.execute(
                 "SELECT id,filename,state,error"
                 + where
-                + " ORDER BY created_at,id LIMIT 50 OFFSET ?",
-                (batch_id, (page - 1) * 50),
+                + " ORDER BY created_at,id LIMIT ? OFFSET ?",
+                (batch_id, page_size, (page - 1) * page_size),
             ).fetchall()
             return {"items": [dict(row) for row in rows], "total": total}
 

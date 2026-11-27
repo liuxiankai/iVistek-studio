@@ -27,8 +27,10 @@ def training_routes(service: TrainingService) -> APIRouter:
         return service.create(project_id, values)
 
     @router.get("/projects/{project_id}/training")
-    def tasks(project_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return service.list(project_id, page)
+    def tasks(
+        project_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return service.list(project_id, page, page_size=page_size)
 
     @router.get("/projects/{project_id}/training/{job_id}")
     def task(project_id: str, job_id: str) -> dict[str, object]:
@@ -39,8 +41,10 @@ def training_routes(service: TrainingService) -> APIRouter:
         return service.cancel(project_id, job_id)
 
     @router.get("/projects/{project_id}/models")
-    def models(project_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return service.models(project_id, page)
+    def models(
+        project_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return service.models(project_id, page, page_size=page_size)
 
     @router.get("/projects/{project_id}/models/{model_id}/download")
     def download(project_id: str, model_id: str) -> FileResponse:
@@ -61,8 +65,13 @@ def training_routes(service: TrainingService) -> APIRouter:
         return service.exports.create(project_id, model_id, values)
 
     @router.get(export_path)
-    def exports(project_id: str, model_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return service.exports.list(project_id, model_id, page)
+    def exports(
+        project_id: str,
+        model_id: str,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+    ) -> dict[str, object]:
+        return service.exports.list(project_id, model_id, page, page_size=page_size)
 
     @router.get(export_path + "/{export_id}")
     def export_detail(project_id: str, model_id: str, export_id: str) -> dict[str, object]:

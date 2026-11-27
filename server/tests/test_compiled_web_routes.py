@@ -37,7 +37,15 @@ def test_compiled_history_pages_refresh_and_records_api(tmp_path, root):
         routes = re.findall(r"path:\s*'(/[^/:'?()]+)'", router)
         index = client.get("/")
         assert '<div id="app">' in index.text
-        for route in [*routes, "/detection-records?page=2", "/projects/example/annotate"]:
+        for route in [
+            *routes,
+            "/detection-records?page=2",
+            "/projects/example/annotate",
+            "/projects/example/ai-tasks?job=example",
+            "/projects/example/assistant?conversation=example",
+            "/assistant?conversation=example",
+            "/system/settings",
+        ]:
             response = client.get(route)
             assert response.status_code == 200, f"{route}: {response.status_code} {response.text}"
             assert response.text == index.text

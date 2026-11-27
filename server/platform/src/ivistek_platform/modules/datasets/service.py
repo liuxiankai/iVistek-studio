@@ -389,12 +389,12 @@ class Datasets:
             )
         } | {"options": json.loads(row["options_json"]), "report": json.loads(row["report_json"])}
 
-    def list(self, project_id: str, page: int = 1) -> dict[str, object]:
+    def list(self, project_id: str, page: int = 1, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
             rows = connection.execute(
-                "SELECT * FROM dataset_versions WHERE project_id=? ORDER BY created_at DESC,id LIMIT 20 OFFSET ?",
-                (project_id, (page - 1) * 20),
+                "SELECT * FROM dataset_versions WHERE project_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+                (project_id, page_size, (page - 1) * page_size),
             ).fetchall()
             total = connection.execute(
                 "SELECT count(*) FROM dataset_versions WHERE project_id=?", (project_id,)
@@ -403,22 +403,24 @@ class Datasets:
                 "items": [self.summary(row) for row in rows],
                 "total": total,
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def get(self, project_id: str, version_id: str) -> dict[str, object]:
         with self.db.connect() as connection:
             return self.summary(self.require_version(connection, project_id, version_id))
 
-    def images(self, project_id: str, version_id: str, split: str, page: int) -> dict[str, object]:
+    def images(
+        self, project_id: str, version_id: str, split: str, page: int, page_size: int = 48
+    ) -> dict[str, object]:
         with self.db.connect() as connection:
             self.require_version(connection, project_id, version_id)
             where = " FROM dataset_images WHERE version_id=?" + (" AND split=?" if split else "")
             args = (version_id, split) if split else (version_id,)
             total = connection.execute("SELECT count(*)" + where, args).fetchone()[0]
             rows = connection.execute(
-                "SELECT split,snapshot_json" + where + " ORDER BY image_id LIMIT 48 OFFSET ?",
-                (*args, (page - 1) * 48),
+                "SELECT split,snapshot_json" + where + " ORDER BY image_id LIMIT ? OFFSET ?",
+                (*args, page_size, (page - 1) * page_size),
             ).fetchall()
             return {
                 "items": [
@@ -426,7 +428,7 @@ class Datasets:
                 ],
                 "total": total,
                 "page": page,
-                "page_size": 48,
+                "page_size": page_size,
             }
 
     def delete(self, project_id: str, version_id: str) -> None:

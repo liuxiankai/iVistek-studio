@@ -12,6 +12,7 @@ const route = useRoute(),
   router = useRouter()
 const status = ref('pending'),
   page = ref(1),
+  pageSize = ref(48),
   result = ref<ReviewPage | null>(null),
   loading = ref(false),
   error = ref('')
@@ -23,7 +24,11 @@ async function load() {
   controller = current
   loading.value = true
   error.value = ''
-  const query = new URLSearchParams({ status: status.value, page: String(page.value) })
+  const query = new URLSearchParams({
+    status: status.value,
+    page: String(page.value),
+    page_size: String(pageSize.value),
+  })
   if (runId.value) query.set('run_id', runId.value)
   try {
     const value = await request<ReviewPage>(`${projectPath(props.project.id)}/reviews?${query}`, {
@@ -139,9 +144,15 @@ function changePage(value: number) {
     <PagePagination
       :page="page"
       :total="result?.total ?? 0"
-      :page-size="48"
+      :page-size="pageSize"
       :busy="loading"
       @change="changePage"
+      @size-change="
+        ($event) => {
+          pageSize = $event
+          changePage(1)
+        }
+      "
     />
   </section>
 </template>

@@ -111,17 +111,20 @@ class Stations:
             raise BusinessError(404, "工位尚未注册，请先启动工位程序并连接平台")
         return row
 
-    def list(self, page: int) -> dict[str, object]:
+    def list(self, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             total = connection.execute("SELECT count(*) FROM stations").fetchone()[0]
             rows = connection.execute(
-                "SELECT * FROM stations ORDER BY created_at,id LIMIT 20 OFFSET ?",
-                ((page - 1) * 20,),
+                "SELECT * FROM stations ORDER BY created_at,id LIMIT ? OFFSET ?",
+                (
+                    page_size,
+                    (page - 1) * page_size,
+                ),
             )
             return {
                 "items": [station_summary(row) for row in rows],
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
                 "total": total,
             }
 
@@ -184,12 +187,12 @@ class Stations:
             self.videos.clear(station_id)
             return station_summary(self.require(connection, station_id))
 
-    def history(self, station_id: str, page: int) -> dict[str, object]:
+    def history(self, station_id: str, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             self.require(connection, station_id)
             rows = connection.execute(
-                "SELECT revision,config_json,created_at FROM station_config_versions WHERE station_id=? ORDER BY revision DESC LIMIT 20 OFFSET ?",
-                (station_id, (page - 1) * 20),
+                "SELECT revision,config_json,created_at FROM station_config_versions WHERE station_id=? ORDER BY revision DESC LIMIT ? OFFSET ?",
+                (station_id, page_size, (page - 1) * page_size),
             )
             items = []
             for row in rows:
@@ -206,7 +209,7 @@ class Stations:
             total = connection.execute(
                 "SELECT count(*) FROM station_config_versions WHERE station_id=?", (station_id,)
             ).fetchone()[0]
-            return {"items": items, "total": total, "page": page, "page_size": 20}
+            return {"items": items, "total": total, "page": page, "page_size": page_size}
 
     @staticmethod
     def identity(identity: pb.StationIdentity) -> str:

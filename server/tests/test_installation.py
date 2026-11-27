@@ -51,9 +51,13 @@ def test_built_web_history_assets_missing_api_and_traversal(tmp_path, root):
             "/",
             "/projects",
             "/projects/p1/annotate",
+            "/projects/p1/ai-tasks?job=example",
+            "/projects/p1/assistant?conversation=example",
+            "/assistant?conversation=example",
             "/stations",
             "/detection",
             "/system",
+            "/system/settings",
             *menu_routes,
             "/detection-records?outcome=fail&page=2",
         ):

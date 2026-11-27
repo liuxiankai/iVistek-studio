@@ -66,7 +66,13 @@ class Comparisons:
             }
 
     def compare(
-        self, project_id: str, run_id: str, baseline_id: str, page: int, kind: ComparisonFilter
+        self,
+        project_id: str,
+        run_id: str,
+        baseline_id: str,
+        page: int,
+        kind: ComparisonFilter,
+        page_size: int = 24,
     ) -> dict[str, object]:
         with self.db.connect() as connection:
             candidate = Validations.require(connection, project_id, run_id)
@@ -91,8 +97,8 @@ class Comparisons:
             rows = connection.execute(
                 "SELECT c.image_id,json_extract(c.result_json,'$.filename') AS filename,c.tp AS c_tp,c.fp AS c_fp,c.fn AS c_fn,b.tp AS b_tp,b.fp AS b_fp,b.fn AS b_fn"
                 + joined
-                + f" AND {condition} ORDER BY c.image_id LIMIT 24 OFFSET ?",
-                (*args, (page - 1) * 24),
+                + f" AND {condition} ORDER BY c.image_id LIMIT ? OFFSET ?",
+                (*args, page_size, (page - 1) * page_size),
             )
             items = [
                 {
@@ -119,6 +125,6 @@ class Comparisons:
                     "items": items,
                     "total": counts["total" if kind == "all" else kind],
                     "page": page,
-                    "page_size": 24,
+                    "page_size": page_size,
                 },
             }

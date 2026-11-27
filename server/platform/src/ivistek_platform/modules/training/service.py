@@ -136,21 +136,21 @@ class TrainingService:
         self.wake.set()
         return task_summary(row)
 
-    def list(self, project_id: str, page: int) -> dict[str, object]:
+    def list(self, project_id: str, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
             total = connection.execute(
                 "SELECT count(*) FROM training_tasks WHERE project_id=?", (project_id,)
             ).fetchone()[0]
             rows = connection.execute(
-                "SELECT * FROM training_tasks WHERE project_id=? ORDER BY created_at DESC,id LIMIT 20 OFFSET ?",
-                (project_id, (page - 1) * 20),
+                "SELECT * FROM training_tasks WHERE project_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+                (project_id, page_size, (page - 1) * page_size),
             ).fetchall()
             return {
                 "items": [task_summary(row) | {"log_tail": ""} for row in rows],
                 "total": total,
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def get(self, project_id: str, job_id: str) -> dict[str, object]:
@@ -178,15 +178,15 @@ class TrainingService:
         self.wake.set()
         return self.get(project_id, job_id)
 
-    def models(self, project_id: str, page: int) -> dict[str, object]:
+    def models(self, project_id: str, page: int, page_size: int = 20) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
             total = connection.execute(
                 "SELECT count(*) FROM model_versions WHERE project_id=?", (project_id,)
             ).fetchone()[0]
             rows = connection.execute(
-                "SELECT m.*, json_extract(t.options_json,'$.image_size') AS image_size FROM model_versions m JOIN training_tasks t ON t.id=m.id WHERE m.project_id=? ORDER BY m.created_at DESC,m.id LIMIT 20 OFFSET ?",
-                (project_id, (page - 1) * 20),
+                "SELECT m.*, json_extract(t.options_json,'$.image_size') AS image_size FROM model_versions m JOIN training_tasks t ON t.id=m.id WHERE m.project_id=? ORDER BY m.created_at DESC,m.id LIMIT ? OFFSET ?",
+                (project_id, page_size, (page - 1) * page_size),
             ).fetchall()
             return {
                 "items": [
@@ -208,7 +208,7 @@ class TrainingService:
                 ],
                 "total": total,
                 "page": page,
-                "page_size": 20,
+                "page_size": page_size,
             }
 
     def model(self, project_id: str, model_id: str) -> dict[str, object]:

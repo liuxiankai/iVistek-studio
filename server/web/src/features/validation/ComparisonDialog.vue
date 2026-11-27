@@ -19,6 +19,7 @@ const result = ref<Comparison | null>(null),
   error = ref(''),
   kind = ref('all'),
   page = ref(1),
+  pageSize = ref(24),
   openedImage = ref('')
 const controller = new AbortController()
 let sequence = 0
@@ -71,6 +72,7 @@ async function compare() {
     const query = new URLSearchParams({
       baseline: baseline.value,
       page: String(page.value),
+      page_size: String(pageSize.value),
       kind: kind.value,
     })
     const value = await request<Comparison>(
@@ -295,9 +297,15 @@ onUnmounted(() => {
         <PagePagination
           :page="page"
           :total="result.images.total"
-          :page-size="24"
+          :page-size="pageSize"
           :busy="loading"
           @change="changePage"
+          @size-change="
+            ($event) => {
+              pageSize = $event
+              changePage(1)
+            }
+          "
         />
       </template></div
   ></AppDialog>

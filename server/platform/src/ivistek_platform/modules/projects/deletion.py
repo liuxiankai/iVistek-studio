@@ -46,6 +46,7 @@ class ProjectDeletion:
                 ("training_tasks", TERMINAL, "模型训练"),
                 ("validation_runs", TERMINAL, "模型验证"),
                 ("model_exports", TERMINAL, "模型导出"),
+                ("ai_jobs", "('succeeded','partial','failed','cancelled')", "AI 辅助标注"),
                 (
                     "project_transfers",
                     "('succeeded','failed','cancelled','expired')",
@@ -57,6 +58,11 @@ class ProjectDeletion:
                     (project_id,),
                 ).fetchone():
                     raise BusinessError(409, f"还有未结束的{label}任务，请完成或取消后再删除项目")
+            if connection.execute(
+                "SELECT 1 FROM assistant_actions WHERE project_id=? AND state='executing' LIMIT 1",
+                (project_id,),
+            ).fetchone():
+                raise BusinessError(409, "助手正在提交操作，请完成后再删除项目")
             for row in connection.execute(
                 "SELECT name,config_json FROM detection_apps WHERE deleted_at IS NULL"
             ):

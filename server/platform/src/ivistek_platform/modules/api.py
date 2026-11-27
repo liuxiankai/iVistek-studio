@@ -120,9 +120,12 @@ def routes(projects: Projects, data: DataService) -> APIRouter:
 
     @router.get("/{project_id}/imports/{batch_id}/issues")
     def batch_issues(
-        project_id: str, batch_id: str, page: int = Query(1, ge=1)
+        project_id: str,
+        batch_id: str,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(50, ge=1, le=100),
     ) -> dict[str, object]:
-        return data.issues(project_id, batch_id, page)
+        return data.issues(project_id, batch_id, page, page_size)
 
     @router.put("/{project_id}/imports/{batch_id}/files/{item_id}", status_code=204)
     async def upload(

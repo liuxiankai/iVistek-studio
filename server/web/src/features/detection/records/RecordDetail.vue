@@ -29,6 +29,7 @@ const endReasons: Record<string, string> = {
 const session = ref<Session>(),
   events = ref<EvidencePage>(),
   page = ref(1),
+  pageSize = ref(20),
   selected = ref<number>(),
   result = ref<DetectionResult | null>(null)
 const expanded = ref(false)
@@ -75,7 +76,7 @@ async function load() {
         signal: controller.signal,
       }),
       request<EvidencePage>(
-        `/detection/records/${encodeURIComponent(props.sessionId)}/evidence?page=${page.value}`,
+        `/detection/records/${encodeURIComponent(props.sessionId)}/evidence?page=${page.value}&page_size=${pageSize.value}`,
         {
           signal: controller.signal,
         },
@@ -184,12 +185,18 @@ onUnmounted(() => {
               <p v-if="!events?.items.length" class="empty-note">暂无关键时刻</p>
             </div>
             <PagePagination
-              v-if="events && events.total > events.page_size"
+              v-if="events && events.total"
               :page="page"
-              :page-size="events.page_size"
+              :page-size="pageSize"
               :total="events.total"
               :busy="loading"
               @change="paginate"
+              @size-change="
+                ($event) => {
+                  pageSize = $event
+                  paginate(1)
+                }
+              "
             />
           </aside>
           <section class="evidence-content">

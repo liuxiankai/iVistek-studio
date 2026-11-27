@@ -9,6 +9,7 @@ import type { ConfigurationVersion } from './api'
 const props = defineProps<{ stationId: string }>()
 const emit = defineEmits<{ close: [] }>()
 const page = ref(1),
+  pageSize = ref(20),
   total = ref(0),
   items = ref<ConfigurationVersion[]>([]),
   error = ref(''),
@@ -22,7 +23,7 @@ async function load() {
   error.value = ''
   try {
     const result = await request<Page<ConfigurationVersion>>(
-      `/stations/${encodeURIComponent(props.stationId)}/configuration/history?page=${page.value}`,
+      `/stations/${encodeURIComponent(props.stationId)}/configuration/history?page=${page.value}&page_size=${pageSize.value}`,
       { signal: current.signal },
     )
     if (!current.signal.aborted) {
@@ -35,7 +36,7 @@ async function load() {
     if (!current.signal.aborted) busy.value = false
   }
 }
-watch(page, () => void load(), { immediate: true })
+watch([page, pageSize], () => void load(), { immediate: true })
 onUnmounted(() => controller?.abort())
 </script>
 <template>
@@ -64,10 +65,16 @@ onUnmounted(() => controller?.abort())
       <PagePagination
         v-if="total"
         :page="page"
-        :page-size="20"
+        :page-size="pageSize"
         :total="total"
         :busy="busy"
         @change="page = $event"
+        @size-change="
+          ($event) => {
+            pageSize = $event
+            page = 1
+          }
+        "
       />
     </div>
   </AppDialog>

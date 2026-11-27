@@ -1,36 +1,58 @@
 <script setup lang="ts">
-import {
-  Images,
-  Tags,
-  UploadCloud,
-  Settings2,
-  ListChecks,
-  Layers,
-  ChartNoAxesCombined,
-  ScanSearch,
-} from '@lucide/vue'
-defineProps<{ projectId: string; tab: string }>()
-const tabs = [
-  { id: 'images', name: '图片数据', icon: Images },
-  { id: 'categories', name: '标注类别', icon: Tags },
-  { id: 'imports', name: '导入记录', icon: UploadCloud },
-  { id: 'quality', name: '数据质量', icon: ListChecks },
-  { id: 'datasets', name: '数据集版本', icon: Layers },
-  { id: 'training', name: '模型训练', icon: ChartNoAxesCombined },
-  { id: 'validation', name: '模型验证', icon: ScanSearch },
-  { id: 'settings', name: '项目设置', icon: Settings2 },
-]
+import { computed } from 'vue'
+import { projectSections, projectSection } from './sections'
+const props = defineProps<{ projectId: string; tab: string }>()
+const current = computed(() => projectSection(props.tab))
 </script>
 <template>
-  <nav class="project-tabs" aria-label="项目导航">
-    <RouterLink
-      v-for="item in tabs"
-      :key="item.id"
-      :to="`/projects/${projectId}/${item.id}`"
-      :class="{ active: tab === item.id }"
-      :aria-current="tab === item.id ? 'page' : undefined"
-    >
-      <component :is="item.icon" :size="14" />{{ item.name }}
-    </RouterLink>
-  </nav>
+  <div class="project-navigation">
+    <nav class="project-tabs" aria-label="项目导航">
+      <RouterLink
+        v-for="item in projectSections"
+        :key="item.id"
+        :to="`/projects/${projectId}/${item.tab}`"
+        :class="{ active: current?.id === item.id }"
+        :aria-current="current?.id === item.id ? 'true' : undefined"
+      >
+        <component :is="item.icon" :size="14" />{{ item.name }}
+      </RouterLink>
+    </nav>
+    <nav v-if="current?.pages.length" class="project-subnav" :aria-label="`${current.name}导航`">
+      <RouterLink
+        v-for="page in current.pages"
+        :key="page.tab"
+        :to="`/projects/${projectId}/${page.tab}`"
+        :class="{ active: tab === page.tab }"
+        :aria-current="tab === page.tab ? 'page' : undefined"
+        >{{ page.name }}</RouterLink
+      >
+    </nav>
+  </div>
 </template>
+<style scoped>
+.project-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+}
+.project-subnav {
+  display: flex;
+  gap: 6px;
+}
+.project-subnav a {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.project-subnav a:hover {
+  background: var(--surface-soft);
+}
+.project-subnav a.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+</style>

@@ -19,6 +19,7 @@ const error = ref(''),
   loadError = ref(''),
   items = ref<ModelExport[]>([])
 const page = ref(1),
+  pageSize = ref(20),
   total = ref(0)
 const controller = new AbortController()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,9 +36,12 @@ async function load() {
   if (loading.value || controller.signal.aborted) return
   loading.value = true
   try {
-    const result = await request<Page<ModelExport>>(`${base}?page=${page.value}`, {
-      signal: controller.signal,
-    })
+    const result = await request<Page<ModelExport>>(
+      `${base}?page=${page.value}&page_size=${pageSize.value}`,
+      {
+        signal: controller.signal,
+      },
+    )
     items.value = result.items
     total.value = result.total
     loadError.value = ''
@@ -206,9 +210,15 @@ onUnmounted(() => {
         v-if="total"
         :page="page"
         :total="total"
-        :page-size="20"
+        :page-size="pageSize"
         :busy="loading || busy"
         @change="changePage"
+        @size-change="
+          ($event) => {
+            pageSize = $event
+            changePage(1)
+          }
+        "
       />
     </div>
     <footer class="dialog-footer">

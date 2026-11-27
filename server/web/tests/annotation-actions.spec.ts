@@ -331,6 +331,19 @@ test('unsaved edits must be saved before deletion can be offered', async ({ page
   await expect(page.locator('.annotation-object')).toContainText('seal · 密封圈')
 })
 
+test('page size changes cannot discard annotations when saving fails', async ({ page }) => {
+  await setup(page, { annotated: true, failSave: true })
+  await page.locator('.annotation-object').click()
+  await page.getByRole('button', { name: '选择类别 seal · 密封圈' }).click()
+  const sizes = page.locator('.annotation-pagination .pagination-size')
+  await sizes.click()
+  await page.locator('.n-base-select-option:visible').filter({ hasText: '24 条/页' }).click()
+  await expect(page.locator('.save-status')).toHaveText('保存失败')
+  await expect(sizes).toContainText('48 条/页')
+  await expect(page.locator('.annotation-heading')).toContainText('first.png')
+  await expect(page.locator('.annotation-object')).toContainText('seal · 密封圈')
+})
+
 test('category search keeps shortcut numbers stable and reveals a newly added category', async ({
   page,
 }) => {
@@ -762,7 +775,7 @@ test('backward navigation across a page retains the image actually left as the i
   for (const id of middle) state.documents.set(id, structuredClone(state.documents.get(first)!))
   state.documents.get(second)!.objects[0].category_id = categories[1].id
   await page.reload()
-  await page.getByRole('button', { name: '下一组图片', exact: true }).click()
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page.locator('.annotation-image-nav')).toContainText('49 / 49')
   await page.keyboard.press('a')
   await expect(page.locator('.annotation-image-nav')).toContainText('48 / 49')

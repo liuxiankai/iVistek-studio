@@ -58,7 +58,7 @@ test('category picker, batch filter and upload keyboard trigger remain usable', 
   await dialog.getByRole('button', { name: '保存类别' }).click()
   await expect(dialog).toHaveCount(0)
   expect(savedColor.toLowerCase()).toBe('#327b5b')
-  await page.getByRole('link', { name: '图片数据' }).click()
+  await page.getByRole('navigation', { name: '项目导航', exact: true }).getByRole('link', { name: '数据与标注' }).click()
   await page.locator('.batch-filter').click()
   await page.getByText('现场首批样本', { exact: true }).click()
   await expect(page.getByRole('heading', { name: '没有匹配的图片' })).toBeVisible()

@@ -50,8 +50,10 @@ def station_routes(service: Stations, node: Node) -> APIRouter:
         }
 
     @router.get("")
-    def stations(page: int = Query(1, ge=1)) -> dict[str, object]:
-        return service.list(page)
+    def stations(
+        page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return service.list(page, page_size=page_size)
 
     @router.get("/{station_id}")
     def station(station_id: str) -> dict[str, object]:
@@ -62,8 +64,10 @@ def station_routes(service: Stations, node: Node) -> APIRouter:
         return service.configure(station_id, values)
 
     @router.get("/{station_id}/configuration/history")
-    def history(station_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return service.history(station_id, page)
+    def history(
+        station_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return service.history(station_id, page, page_size=page_size)
 
     @router.get("/{station_id}/sources/{source_id}/preview")
     def preview(

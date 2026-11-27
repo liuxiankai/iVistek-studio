@@ -17,6 +17,9 @@ import PagePagination from '../../components/PagePagination.vue'
 import { stateLabels } from '../annotations/api'
 import { message, request } from '../../lib/http'
 import { useImageMarquee } from './useImageMarquee'
+import AIJobsDialog from '../ai/AIJobsDialog.vue'
+import { openAssistant } from '../assistant/state'
+const aiImages = ref<string[]>()
 import {
   imageUrl,
   projectPath,
@@ -34,7 +37,8 @@ const compact = ref(false)
 const items = ref<DataImage[]>([]),
   batches = ref<ImportBatch[]>([]),
   total = ref(0),
-  page = ref(1)
+  page = ref(1),
+  pageSize = ref(48)
 const search = ref(''),
   batch = ref(typeof route.query.batch === 'string' ? route.query.batch : ''),
   loading = ref(true),
@@ -56,7 +60,9 @@ interface ClearResult {
 const clearing = ref<{ request_id: string; images: DataImage[] } | null>(null)
 const clearResult = ref<ClearResult>()
 const result = ref<DeleteResult>()
-const locked = computed(() => busy.value || !!removing.value || !!clearing.value)
+const locked = computed(
+  () => busy.value || !!removing.value || !!clearing.value || aiImages.value !== undefined,
+)
 const grid = ref<HTMLElement>()
 const {
   rectangle,
@@ -167,7 +173,7 @@ async function load(target = 1) {
       search: search.value,
       batch_id: batch.value,
       page: String(target),
-      page_size: '48',
+      page_size: String(pageSize.value),
     })
     const result = await request<Page<DataImage>>(
       `${projectPath(props.project.id)}/images?${query}`,
@@ -185,6 +191,10 @@ async function load(target = 1) {
   } finally {
     if (!current.signal.aborted) loading.value = false
   }
+}
+function aiSaved() {
+  void load(page.value)
+  emit('changed')
 }
 async function remove() {
   if (!removing.value || busy.value || result.value || props.project.archived) return
@@ -234,7 +244,6 @@ onBeforeRouteUpdate(() => !busy.value)
 </script>
 <template>
   <div class="image-toolbar">
-    <slot name="navigation" />
     <div class="image-filters">
       <NSelect
         v-model:value="batch"
@@ -291,6 +300,23 @@ onBeforeRouteUpdate(() => !busy.value)
       >全选当前页</NCheckbox
     >
     <span class="muted">已选 {{ selected.length }} 张 · 翻页或筛选后清空选择</span>
+    <NButton
+      size="small"
+      :disabled="!selected.length || locked || loading || project.archived"
+      @click="aiImages = [...selected]"
+      >AI 辅助标注</NButton
+    >
+    <NButton
+      size="small"
+      :disabled="!selected.length || selected.length > 50 || locked || loading"
+      @click="openAssistant(project.id, selected)"
+      >交给 AI 助手</NButton
+    >
+    <RouterLink v-slot="{ href, navigate }" custom :to="`/projects/${project.id}/ai-tasks`">
+      <NButton tag="a" size="small" :disabled="locked" :href="href" @click="navigate"
+        >查看 AI 任务</NButton
+      >
+    </RouterLink>
     <NButton size="small" :disabled="!selected.length || locked || loading" @click="selected = []"
       >取消选择</NButton
     >
@@ -393,10 +419,16 @@ onBeforeRouteUpdate(() => !busy.value)
   <PagePagination
     v-if="total && !error"
     :page="page"
-    :page-size="48"
+    :page-size="pageSize"
     :total="total"
     :busy="loading || locked"
     @change="load"
+    @size-change="
+      ($event) => {
+        pageSize = $event
+        load(1)
+      }
+    "
   />
   <AppDialog v-if="preview" :title="preview.filename" wide @close="preview = null"
     ><div class="preview-content">
@@ -472,6 +504,14 @@ onBeforeRouteUpdate(() => !busy.value)
       </NButton>
     </footer></AppDialog
   >
+  <AIJobsDialog
+    v-if="aiImages !== undefined"
+    :project-id="project.id"
+    :image-ids="aiImages"
+    :readonly="project.archived"
+    @close="aiImages = undefined"
+    @saved="aiSaved"
+  />
   <AppDialog v-if="clearing" title="批量清空标注" :busy="busy" @close="clearing = null">
     <div class="dialog-body">
       <template v-if="!clearResult">

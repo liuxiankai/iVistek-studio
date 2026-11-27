@@ -19,8 +19,10 @@ const tasks = ref<TrainingTask[]>([]),
   models = ref<ModelVersion[]>([]),
   selected = ref<TrainingTask | null>(null)
 const page = ref(1),
+  pageSize = ref(20),
   total = ref(0),
   modelPage = ref(1),
+  modelPageSize = ref(20),
   modelTotal = ref(0),
   loading = ref(false),
   error = ref('')
@@ -59,12 +61,18 @@ async function load(quiet = false) {
   loading.value = true
   try {
     const [taskPage, versions] = await Promise.all([
-      request<Page<TrainingTask>>(`${base}/training?page=${page.value}`, {
-        signal: controller.signal,
-      }),
-      request<Page<ModelVersion>>(`${base}/models?page=${modelPage.value}`, {
-        signal: controller.signal,
-      }),
+      request<Page<TrainingTask>>(
+        `${base}/training?page=${page.value}&page_size=${pageSize.value}`,
+        {
+          signal: controller.signal,
+        },
+      ),
+      request<Page<ModelVersion>>(
+        `${base}/models?page=${modelPage.value}&page_size=${modelPageSize.value}`,
+        {
+          signal: controller.signal,
+        },
+      ),
     ])
     tasks.value = taskPage.items
     total.value = taskPage.total
@@ -133,6 +141,17 @@ async function cancel() {
 }
 onMounted(async () => {
   await load()
+  if (typeof route.query.task === 'string') {
+    try {
+      const task = await request<TrainingTask>(
+        `${base}/training/${encodeURIComponent(route.query.task)}`,
+        { signal: controller.signal },
+      )
+      if (!controller.signal.aborted) await select(task)
+    } catch (cause) {
+      if (!controller.signal.aborted) error.value = message(cause)
+    }
+  }
   if (typeof route.query.dataset === 'string' && !props.project.archived) {
     datasetId.value = route.query.dataset
     create()
@@ -212,9 +231,15 @@ onUnmounted(() => {
       <PagePagination
         :page="page"
         :total="total"
-        :page-size="20"
+        :page-size="pageSize"
         :busy="loading"
         @change="changePage($event, 'tasks')"
+        @size-change="
+          ($event) => {
+            pageSize = $event
+            changePage(1, 'tasks')
+          }
+        "
       />
     </section>
     <section v-if="selected" class="training-detail">
@@ -338,9 +363,15 @@ onUnmounted(() => {
         v-if="modelTotal"
         :page="modelPage"
         :total="modelTotal"
-        :page-size="20"
+        :page-size="modelPageSize"
         :busy="loading"
         @change="changePage($event, 'models')"
+        @size-change="
+          ($event) => {
+            modelPageSize = $event
+            changePage(1, 'models')
+          }
+        "
       />
     </section>
     <TrainingCreateDialog

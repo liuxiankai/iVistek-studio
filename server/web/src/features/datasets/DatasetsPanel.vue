@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { NAlert, NButton, NSelect, NTable, useMessage } from 'naive-ui'
 import { Plus, Download, Trash2, RefreshCw } from '@lucide/vue'
 import AppDialog from '../../components/AppDialog.vue'
@@ -12,11 +13,13 @@ import DatasetReportView from './DatasetReport.vue'
 import { splitLabels, type DatasetImage, type DatasetVersion } from './api'
 
 const props = defineProps<{ project: Project }>()
+const route = useRoute()
 const emit = defineEmits<{ changed: [] }>()
 const notices = useMessage()
 const versions = ref<DatasetVersion[]>([]),
   total = ref(0),
   page = ref(1),
+  pageSize = ref(20),
   loading = ref(false),
   error = ref('')
 const selected = ref<DatasetVersion | null>(null),
@@ -28,6 +31,7 @@ const selected = ref<DatasetVersion | null>(null),
 const images = ref<DatasetImage[]>([]),
   imageTotal = ref(0),
   imagePage = ref(1),
+  imagePageSize = ref(48),
   split = ref(''),
   imageLoading = ref(false),
   imageError = ref(''),
@@ -50,7 +54,9 @@ async function load(target = 1) {
   loading.value = true
   error.value = ''
   try {
-    const result = await request<Page<DatasetVersion>>(`${base()}?page=${target}`)
+    const result = await request<Page<DatasetVersion>>(
+      `${base()}?page=${target}&page_size=${pageSize.value}`,
+    )
     if (disposed) return
     versions.value = result.items
     total.value = result.total
@@ -90,7 +96,7 @@ async function loadImages(target = 1) {
   images.value = []
   try {
     const result = await request<Page<DatasetImage>>(
-      `${base()}/${selected.value.id}/images?split=${split.value}&page=${target}`,
+      `${base()}/${selected.value.id}/images?split=${split.value}&page=${target}&page_size=${imagePageSize.value}`,
       { signal: controller.signal },
     )
     if (controller.signal.aborted || disposed) return
@@ -157,7 +163,19 @@ async function exportVersion() {
     exporting.value = false
   }
 }
-onMounted(() => load())
+onMounted(async () => {
+  await load()
+  if (typeof route.query.version === 'string') {
+    try {
+      const version = await request<DatasetVersion>(
+        `${base()}/${encodeURIComponent(route.query.version)}`,
+      )
+      if (!disposed) await select(version)
+    } catch (cause) {
+      if (!disposed) error.value = message(cause)
+    }
+  }
+})
 onUnmounted(() => {
   disposed = true
   imageController?.abort()
@@ -220,10 +238,16 @@ onUnmounted(() => {
   <PagePagination
     v-if="total"
     :page="page"
-    :page-size="20"
+    :page-size="pageSize"
     :total="total"
     :busy="loading"
     @change="load"
+    @size-change="
+      ($event) => {
+        pageSize = $event
+        load(1)
+      }
+    "
   />
   <section v-if="selected" class="dataset-detail">
     <div class="panel-heading">
@@ -292,10 +316,16 @@ onUnmounted(() => {
     <PagePagination
       v-if="imageTotal"
       :page="imagePage"
-      :page-size="48"
+      :page-size="imagePageSize"
       :total="imageTotal"
       :busy="imageLoading"
       @change="loadImages"
+      @size-change="
+        ($event) => {
+          imagePageSize = $event
+          loadImages(1)
+        }
+      "
     />
   </section>
   <DatasetCreateDialog

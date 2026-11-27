@@ -22,8 +22,10 @@ def dataset_routes(datasets: Datasets) -> APIRouter:
         return datasets.create(project_id, values)
 
     @router.get("")
-    def versions(project_id: str, page: int = Query(1, ge=1)) -> dict[str, object]:
-        return datasets.list(project_id, page)
+    def versions(
+        project_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
+    ) -> dict[str, object]:
+        return datasets.list(project_id, page, page_size=page_size)
 
     @router.get("/{version_id}")
     def version(project_id: str, version_id: str) -> dict[str, object]:
@@ -35,8 +37,9 @@ def dataset_routes(datasets: Datasets) -> APIRouter:
         version_id: str,
         split: Literal["", "train", "val", "test"] = "",
         page: int = Query(1, ge=1),
+        page_size: int = Query(48, ge=1, le=100),
     ) -> dict[str, object]:
-        return datasets.images(project_id, version_id, split, page)
+        return datasets.images(project_id, version_id, split, page, page_size=page_size)
 
     @router.delete("/{version_id}", status_code=204)
     def delete(project_id: str, version_id: str) -> Response:

@@ -107,7 +107,9 @@ class ModelExports:
         self.wake.set()
         return summary(row)
 
-    def list(self, project_id: str, model_id: str, page: int) -> dict[str, object]:
+    def list(
+        self, project_id: str, model_id: str, page: int, page_size: int = 20
+    ) -> dict[str, object]:
         self.training.model(project_id, model_id)
         with self.db.connect() as connection:
             total = connection.execute(
@@ -115,14 +117,14 @@ class ModelExports:
                 (project_id, model_id),
             ).fetchone()[0]
             rows = connection.execute(
-                "SELECT * FROM model_exports WHERE project_id=? AND model_id=? ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET ?",
-                (project_id, model_id, (page - 1) * 20),
+                "SELECT * FROM model_exports WHERE project_id=? AND model_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                (project_id, model_id, page_size, (page - 1) * page_size),
             ).fetchall()
         return {
             "items": [summary(row) for row in rows],
             "total": total,
             "page": page,
-            "page_size": 20,
+            "page_size": page_size,
         }
 
     def get(self, project_id: str, model_id: str, job_id: str) -> sqlite3.Row:

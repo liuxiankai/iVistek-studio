@@ -27,11 +27,13 @@ const route = useRoute(),
 const runs = ref<ValidationRun[]>([]),
   selected = ref<ValidationRun | null>(null)
 const page = ref(1),
+  pageSize = ref(20),
   total = ref(0),
   loading = ref(false),
   error = ref('')
 const cards = ref<ResultCard[]>([]),
   imagePage = ref(1),
+  imagePageSize = ref(24),
   imageTotal = ref(0),
   imagesLoading = ref(false),
   imagesError = ref('')
@@ -67,7 +69,11 @@ async function loadImages() {
   const sequence = ++imagesSequence
   imagesLoading.value = true
   imagesError.value = ''
-  const query = new URLSearchParams({ page: String(imagePage.value), kind: kind.value })
+  const query = new URLSearchParams({
+    page: String(imagePage.value),
+    page_size: String(imagePageSize.value),
+    kind: kind.value,
+  })
   if (category.value) query.set('category', category.value)
   try {
     const result = await request<Page<ResultCard>>(
@@ -113,9 +119,12 @@ async function load() {
   loading.value = true
   const sequence = selectionSequence
   try {
-    const result = await request<Page<ValidationRun>>(`${base}/validations?page=${page.value}`, {
-      signal: controller.signal,
-    })
+    const result = await request<Page<ValidationRun>>(
+      `${base}/validations?page=${page.value}&page_size=${pageSize.value}`,
+      {
+        signal: controller.signal,
+      },
+    )
     runs.value = result.items
     total.value = result.total
     if (!selected.value && result.items[0]) await select(result.items[0])
@@ -209,6 +218,17 @@ async function cancel() {
 }
 onMounted(async () => {
   await load()
+  if (typeof route.query.task === 'string') {
+    try {
+      const run = await request<ValidationRun>(
+        `${base}/validations/${encodeURIComponent(route.query.task)}`,
+        { signal: controller.signal },
+      )
+      if (!controller.signal.aborted) await select(run)
+    } catch (cause) {
+      if (!controller.signal.aborted) error.value = message(cause)
+    }
+  }
   schedule()
   if (typeof route.query.model === 'string' && !props.project.archived) {
     modelId.value = route.query.model
@@ -306,9 +326,15 @@ onUnmounted(() => {
         v-if="total"
         :page="page"
         :total="total"
-        :page-size="20"
+        :page-size="pageSize"
         :busy="loading"
         @change="changePage"
+        @size-change="
+          ($event) => {
+            pageSize = $event
+            changePage(1)
+          }
+        "
       />
       <section v-if="selected" class="validation-detail">
         <header class="panel-heading">
@@ -481,9 +507,15 @@ onUnmounted(() => {
         <PagePagination
           :page="imagePage"
           :total="imageTotal"
-          :page-size="24"
+          :page-size="imagePageSize"
           :busy="imagesLoading"
           @change="changeImagePage"
+          @size-change="
+            ($event) => {
+              imagePageSize = $event
+              changeImagePage(1)
+            }
+          "
         />
       </section>
     </template>
@@ -503,7 +535,7 @@ onUnmounted(() => {
       :editable="!project.archived"
       :image-id="openedImage"
       :previous="imageIndex > 0 || imagePage > 1"
-      :next="(imagePage - 1) * 24 + imageIndex + 1 < imageTotal"
+      :next="(imagePage - 1) * imagePageSize + imageIndex + 1 < imageTotal"
       @close="openedImage = ''"
       @navigate="navigate"
     />

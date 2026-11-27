@@ -19,6 +19,7 @@ class WorkbenchFiles(StaticFiles):
                 ".",
                 "",
                 "projects",
+                "assistant",
                 "detection",
                 "detection-records",
                 "stations",

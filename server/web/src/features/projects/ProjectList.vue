@@ -13,7 +13,8 @@ const router = useRouter()
 const importing = ref(false)
 const search = ref(''),
   archived = ref(false),
-  page = ref(1)
+  page = ref(1),
+  pageSize = ref(12)
 const projects = ref<Project[]>([]),
   total = ref(0),
   loading = ref(false),
@@ -31,7 +32,7 @@ async function load() {
       search: search.value.trim(),
       archived: String(archived.value),
       page: String(page.value),
-      page_size: '12',
+      page_size: String(pageSize.value),
     })
     const result = await request<Page<Project>>(`/projects?${query}`, { signal: current.signal })
     if (current.signal.aborted) return
@@ -58,7 +59,7 @@ function saved(project: Project) {
   creating.value = false
   void router.push(`/projects/${project.id}/images`)
 }
-watch([page, archived], () => void load(), { immediate: true })
+watch([page, pageSize, archived], () => void load(), { immediate: true })
 onUnmounted(() => controller?.abort())
 </script>
 <template>
@@ -155,10 +156,17 @@ onUnmounted(() => controller?.abort())
   <PagePagination
     v-if="total > 0 && !error"
     :page="page"
-    :page-size="12"
+    :page-size="pageSize"
     :total="total"
     :busy="loading"
+    :max-page-size="60"
     @change="page = $event"
+    @size-change="
+      ($event) => {
+        pageSize = $event
+        page = 1
+      }
+    "
   />
   <ProjectForm v-if="creating" @close="creating = false" @saved="saved" />
   <ProjectTransferDialog v-if="importing" @close="importing = false" @changed="load" />

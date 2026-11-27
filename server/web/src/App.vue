@@ -7,8 +7,9 @@ import {
   FolderOpen,
   Monitor,
   History,
+  Settings2,
 } from '@lucide/vue'
-import { h } from 'vue'
+import { computed, h } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   NConfigProvider,
@@ -22,9 +23,12 @@ import {
 import { useAppearance } from './features/appearance/useAppearance'
 import AppearanceMenu from './features/appearance/AppearanceMenu.vue'
 import { recentProjects } from './features/projects/navigation'
+import { projectPageTitle, projectSection } from './features/projects/sections'
 import brandLogo from './assets/brand/ivistek-logo.svg'
 import brandLogoDark from './assets/brand/ivistek-logo-dark.svg'
 import brandIcon from './assets/brand/ivistek-icon.svg'
+import AssistantWidget from './features/assistant/AssistantWidget.vue'
+import { assistantWindow } from './features/assistant/state'
 
 const appearance = useAppearance()
 
@@ -41,11 +45,8 @@ const projectMenu: MenuOption[] = [
     label: () => h(RouterLink, { to: '/projects' }, { default: () => '项目管理' }),
     icon: () => h(FolderKanban, { size: 18 }),
   },
-  {
-    key: 'stations',
-    label: () => h(RouterLink, { to: '/stations' }, { default: () => '工位管理' }),
-    icon: () => h(Monitor, { size: 18 }),
-  },
+]
+const detectionMenu: MenuOption[] = [
   {
     key: 'detection',
     label: () => h(RouterLink, { to: '/detection' }, { default: () => '检测应用' }),
@@ -56,6 +57,11 @@ const projectMenu: MenuOption[] = [
     label: () => h(RouterLink, { to: '/detection-records' }, { default: () => '检测记录' }),
     icon: () => h(History, { size: 18 }),
   },
+  {
+    key: 'stations',
+    label: () => h(RouterLink, { to: '/stations' }, { default: () => '工位管理' }),
+    icon: () => h(Monitor, { size: 18 }),
+  },
 ]
 const systemMenu: MenuOption[] = [
   {
@@ -63,7 +69,37 @@ const systemMenu: MenuOption[] = [
     label: () => h(RouterLink, { to: '/system' }, { default: () => '运行状态' }),
     icon: () => h(Activity, { size: 18 }),
   },
+  {
+    key: 'system/settings',
+    label: () => h(RouterLink, { to: '/system/settings' }, { default: () => '系统设置' }),
+    icon: () => h(Settings2, { size: 18 }),
+  },
 ]
+const menuGroups = [
+  { label: '模型开发', aria: '主导航', options: projectMenu },
+  { label: '现场检测', aria: '现场检测导航', options: detectionMenu },
+  { label: '系统管理', aria: '系统导航', options: systemMenu },
+]
+const navigationKey = computed(() => (route.params.projectId ? 'projects' : route.path.slice(1)))
+const currentProject = computed(() =>
+  recentProjects.value.find((p) => p.id === route.params.projectId),
+)
+const currentTab = computed(() =>
+  route.path.endsWith('/annotate') ? 'annotate' : String(route.params.tab || 'images'),
+)
+const currentTitle = computed(() =>
+  route.params.projectId
+    ? projectPageTitle(currentTab.value)
+    : String(route.meta.title ?? '工作台'),
+)
+const currentSection = computed(() => projectSection(currentTab.value))
+const area = computed(() =>
+  route.path.startsWith('/system')
+    ? '系统管理'
+    : route.path.startsWith('/projects') || route.path === '/assistant'
+      ? '模型开发'
+      : '现场检测',
+)
 </script>
 
 <template>
@@ -74,7 +110,11 @@ const systemMenu: MenuOption[] = [
     :date-locale="dateZhCN"
   >
     <NMessageProvider placement="top-right" :max="1" :duration="2400">
-      <div class="layout" :class="{ 'is-annotating': $route.path.endsWith('/annotate') }">
+      <div
+        class="layout"
+        :class="{ 'is-annotating': $route.path.endsWith('/annotate') }"
+        :inert="assistantWindow.open && assistantWindow.expanded && $route.path !== '/assistant'"
+      >
         <aside class="sidebar">
           <RouterLink class="brand" to="/projects" aria-label="iVistek Studio 首页">
             <img
@@ -86,28 +126,20 @@ const systemMenu: MenuOption[] = [
             />
             <img class="brand-icon" :src="brandIcon" alt="" width="128" height="128" />
           </RouterLink>
-          <p class="navigation-label">工作空间</p>
-          <nav aria-label="主导航">
-            <NMenu
-              :collapsed="$route.path.endsWith('/annotate')"
-              :collapsed-width="64"
-              :collapsed-icon-size="20"
-              :options="projectMenu"
-              :value="
-                $route.path.startsWith('/projects')
-                  ? 'projects'
-                  : $route.path === '/stations'
-                    ? 'stations'
-                    : $route.path === '/detection'
-                      ? 'detection'
-                      : $route.path === '/detection-records'
-                        ? 'detection-records'
-                        : null
-              "
-              :indent="12"
-              @update:value="selectNavigation"
-            />
-          </nav>
+          <template v-for="group in menuGroups" :key="group.label">
+            <p class="navigation-label">{{ group.label }}</p>
+            <nav :aria-label="group.aria">
+              <NMenu
+                :collapsed="$route.path.endsWith('/annotate')"
+                :collapsed-width="64"
+                :collapsed-icon-size="20"
+                :options="group.options"
+                :value="navigationKey"
+                :indent="12"
+                @update:value="selectNavigation"
+              />
+            </nav>
+          </template>
           <template v-if="recentProjects.length">
             <p class="navigation-label">最近访问</p>
             <nav class="recent-projects" aria-label="最近访问的项目">
@@ -123,18 +155,6 @@ const systemMenu: MenuOption[] = [
               </RouterLink>
             </nav>
           </template>
-          <p class="navigation-label system-label">系统管理</p>
-          <nav aria-label="系统导航">
-            <NMenu
-              :collapsed="$route.path.endsWith('/annotate')"
-              :collapsed-width="64"
-              :collapsed-icon-size="20"
-              :options="systemMenu"
-              :value="$route.path === '/system' ? 'system' : null"
-              :indent="12"
-              @update:value="selectNavigation"
-            />
-          </nav>
           <div class="sidebar-footer">
             <img :src="brandIcon" alt="" width="28" height="28" />
             <div><strong>iVistek Studio</strong><span>机器视觉工作台</span></div>
@@ -143,13 +163,24 @@ const systemMenu: MenuOption[] = [
         </aside>
         <div class="workspace">
           <header class="workspace-bar">
-            <div class="breadcrumb">
-              <RouterLink v-if="$route.params.projectId" to="/projects">全部项目</RouterLink>
-              <span v-else>{{ $route.path === '/system' ? '系统管理' : '工作空间' }}</span
-              ><ChevronRight :size="14" /><span class="breadcrumb-current">{{
-                $route.meta.title
+            <nav class="breadcrumb" aria-label="当前位置">
+              <template v-if="$route.params.projectId">
+                <RouterLink to="/projects">全部项目</RouterLink><ChevronRight :size="14" />
+                <RouterLink :to="`/projects/${$route.params.projectId}/images`">{{
+                  currentProject?.name || '项目'
+                }}</RouterLink>
+                <template v-if="currentSection?.pages.length">
+                  <ChevronRight :size="14" /><RouterLink
+                    :to="`/projects/${$route.params.projectId}/${currentSection.tab}`"
+                    >{{ currentSection.name }}</RouterLink
+                  >
+                </template>
+              </template>
+              <span v-else>{{ area }}</span>
+              <ChevronRight :size="14" /><span class="breadcrumb-current" aria-current="page">{{
+                currentTitle
               }}</span>
-            </div>
+            </nav>
             <div class="workspace-tools">
               <span class="workspace-caption">iVistek <span>/</span> 机器视觉开发平台</span>
               <AppearanceMenu :value="appearance.preference.value" @change="appearance.update" />
@@ -162,6 +193,7 @@ const systemMenu: MenuOption[] = [
           </main>
         </div>
       </div>
+      <AssistantWidget />
     </NMessageProvider>
   </NConfigProvider>
 </template>

@@ -42,6 +42,8 @@ const issueBatch = ref<ImportBatch | null>(null),
   issues = ref<ImportIssue[]>([]),
   issueTotal = ref(0),
   issuePage = ref(1),
+  issuePageSize = ref(50),
+  issueLoading = ref(false),
   issueError = ref('')
 const activeUpload = ref<ImportBatch | null>(null)
 const phase = ref<'preparing' | 'uploading' | 'submitting'>('preparing')
@@ -65,6 +67,7 @@ const fileList = ref<UploadFileInfo[]>([])
 let disposed = false
 let timer: ReturnType<typeof setTimeout> | undefined
 let uploadController: AbortController | undefined
+let issueController: AbortController | undefined
 let polling = false
 const base = () => `${projectPath(props.project.id)}/imports`
 const importTime = (value: string) =>
@@ -192,20 +195,27 @@ async function action(batch: ImportBatch, command: 'submit' | 'cancel') {
   }
 }
 async function showIssues(batch: ImportBatch, page = 1) {
+  issueController?.abort()
+  const current = new AbortController()
+  issueController = current
+  issueLoading.value = true
   issueBatch.value = batch
   issuePage.value = page
   issueError.value = ''
   issues.value = []
   try {
     const result = await request<{ items: ImportIssue[]; total: number }>(
-      `${base()}/${batch.id}/issues?page=${page}`,
+      `${base()}/${batch.id}/issues?page=${page}&page_size=${issuePageSize.value}`,
+      { signal: current.signal },
     )
-    if (issueBatch.value?.id === batch.id && issuePage.value === page) {
+    if (!current.signal.aborted && issueBatch.value?.id === batch.id) {
       issues.value = result.items
       issueTotal.value = result.total
     }
   } catch (cause) {
-    issueError.value = message(cause)
+    if (!current.signal.aborted) issueError.value = message(cause)
+  } finally {
+    if (!current.signal.aborted) issueLoading.value = false
   }
 }
 onMounted(refresh)
@@ -213,6 +223,7 @@ onUnmounted(() => {
   disposed = true
   clearTimeout(timer)
   uploadController?.abort()
+  issueController?.abort()
 })
 </script>
 <template>
@@ -514,9 +525,16 @@ onUnmounted(() => {
         </div>
         <PagePagination
           :page="issuePage"
-          :page-size="50"
+          :page-size="issuePageSize"
           :total="issueTotal"
+          :busy="issueLoading"
           @change="showIssues(issueBatch!, $event)"
+          @size-change="
+            ($event) => {
+              issuePageSize = $event
+              showIssues(issueBatch!, 1)
+            }
+          "
         /></div
     ></AppDialog>
   </div>

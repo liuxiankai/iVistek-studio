@@ -104,76 +104,84 @@ class Annotations:
             return self.document(connection, image_id)
 
     def save(self, project_id: str, image_id: str, values: AnnotationInput) -> dict[str, object]:
+        with self.db.connect(write=True) as connection:
+            return self.save_in_connection(connection, project_id, image_id, values)
+
+    def save_in_connection(
+        self,
+        connection: sqlite3.Connection,
+        project_id: str,
+        image_id: str,
+        values: AnnotationInput,
+    ) -> dict[str, object]:
+        """Allow audited consumers to save annotations and their receipt atomically."""
         # Hash the original request so pre-upgrade retries retain their mutation identity.
         payload_hash = hashlib.sha256(values.model_dump_json().encode()).hexdigest()
         state = (
             "completed" if values.objects else "empty" if values.state == "empty" else "unannotated"
         )
-        with self.db.connect(write=True) as connection:
-            require_project(connection, project_id, editable=True)
-            self.require_image(connection, project_id, image_id)
-            row = connection.execute(
-                "SELECT * FROM annotations WHERE image_id=?", (image_id,)
-            ).fetchone()
-            if row and row["mutation_id"] == values.mutation_id.hex:
-                if row["payload_hash"] != payload_hash:
-                    raise BusinessError(409, "保存编号重复，请重新载入标注")
-                return self.document(connection, image_id)
-            if values.revision != (row["revision"] if row else 0):
-                raise BusinessError(
-                    409,
-                    "标注已在其他页面更新。当前修改仍保留，请导出草稿后重新载入，避免覆盖已有标注。",
-                )
-            categories = {
-                r[0]
-                for r in connection.execute(
-                    "SELECT id FROM categories WHERE project_id=?", (project_id,)
-                )
-            }
-            if any(box.category_id.hex not in categories for box in values.objects):
-                raise BusinessError(422, "标注包含不属于此项目的类别，请刷新类别后重试")
-            timestamp = now()
-            connection.execute(
-                "INSERT INTO annotations VALUES (?,?,?,?,?,?,?) ON CONFLICT(image_id) DO UPDATE SET state=excluded.state,revision=excluded.revision,mutation_id=excluded.mutation_id,payload_hash=excluded.payload_hash,updated_at=excluded.updated_at",
+        require_project(connection, project_id, editable=True)
+        self.require_image(connection, project_id, image_id)
+        row = connection.execute(
+            "SELECT * FROM annotations WHERE image_id=?", (image_id,)
+        ).fetchone()
+        if row and row["mutation_id"] == values.mutation_id.hex:
+            if row["payload_hash"] != payload_hash:
+                raise BusinessError(409, "保存编号重复，请重新载入标注")
+            return self.document(connection, image_id)
+        if values.revision != (row["revision"] if row else 0):
+            raise BusinessError(
+                409,
+                "标注已在其他页面更新。当前修改仍保留，请导出草稿后重新载入，避免覆盖已有标注。",
+            )
+        categories = {
+            r[0]
+            for r in connection.execute(
+                "SELECT id FROM categories WHERE project_id=?", (project_id,)
+            )
+        }
+        if any(box.category_id.hex not in categories for box in values.objects):
+            raise BusinessError(422, "标注包含不属于此项目的类别，请刷新类别后重试")
+        timestamp = now()
+        connection.execute(
+            "INSERT INTO annotations VALUES (?,?,?,?,?,?,?) ON CONFLICT(image_id) DO UPDATE SET state=excluded.state,revision=excluded.revision,mutation_id=excluded.mutation_id,payload_hash=excluded.payload_hash,updated_at=excluded.updated_at",
+            (
+                image_id,
+                values.task,
+                state,
+                values.revision + 1,
+                values.mutation_id.hex,
+                payload_hash,
+                timestamp,
+            ),
+        )
+        connection.execute("DELETE FROM annotation_boxes WHERE image_id=?", (image_id,))
+        connection.executemany(
+            "INSERT INTO annotation_boxes VALUES (?,?,?,?,?,?,?,?)",
+            [
                 (
                     image_id,
-                    values.task,
-                    state,
-                    values.revision + 1,
-                    values.mutation_id.hex,
-                    payload_hash,
-                    timestamp,
-                ),
-            )
-            connection.execute("DELETE FROM annotation_boxes WHERE image_id=?", (image_id,))
-            connection.executemany(
-                "INSERT INTO annotation_boxes VALUES (?,?,?,?,?,?,?,?)",
-                [
-                    (
-                        image_id,
-                        box.id.hex,
-                        box.category_id.hex,
-                        box.x,
-                        box.y,
-                        box.width,
-                        box.height,
-                        index,
-                    )
-                    for index, box in enumerate(values.objects)
-                ],
-            )
-            connection.execute(
-                "DELETE FROM image_references WHERE image_id=? AND owner_type='annotation'",
-                (image_id,),
-            )
-            if state != "unannotated":
-                connection.execute(
-                    "INSERT INTO image_references VALUES (?,'annotation',?)", (image_id, image_id)
+                    box.id.hex,
+                    box.category_id.hex,
+                    box.x,
+                    box.y,
+                    box.width,
+                    box.height,
+                    index,
                 )
+                for index, box in enumerate(values.objects)
+            ],
+        )
+        connection.execute(
+            "DELETE FROM image_references WHERE image_id=? AND owner_type='annotation'",
+            (image_id,),
+        )
+        if state != "unannotated":
             connection.execute(
-                "UPDATE projects SET updated_at=? WHERE id=?", (timestamp, project_id)
+                "INSERT INTO image_references VALUES (?,'annotation',?)", (image_id, image_id)
             )
-            return self.document(connection, image_id)
+        connection.execute("UPDATE projects SET updated_at=? WHERE id=?", (timestamp, project_id))
+        return self.document(connection, image_id)
 
     def quality(self, project_id: str) -> dict[str, object]:
         with self.db.connect() as connection:
