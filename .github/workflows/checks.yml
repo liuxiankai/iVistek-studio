@@ -58,3 +58,20 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:ui
+      - name: Package the tested server commit
+        working-directory: .
+        run: bash deploy/package-server.sh "$RUNNER_TEMP/artifact"
+      - name: Exercise install, upgrade and rollback under Supervisor
+        working-directory: .
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y supervisor
+          bash deploy/test-server-release.sh "$RUNNER_TEMP/artifact"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: server-${{ github.sha }}
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

@@ -1,0 +1,77 @@
+name: Deploy server
+on:
+  workflow_run:
+    workflows: [Quality]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      quality_run:
+        description: 成功的 main 分支 Quality 运行编号
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ivistek-server-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 90
+    steps:
+      - name: Verify run and download the tested artifact
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.quality_run || github.event.workflow_run.id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          sha=$(jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.head_repository.full_name==$repo and .head_branch=="main" and .event=="push" and .status=="completed" and .conclusion=="success" and .path==".github/workflows/checks.yml") | .head_sha' run.json)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run && "$sha" != "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')" ]]; then
+            echo 'main 已有新的提交，跳过这次自动发布。' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "server-$sha"
+          sha256sum -c SHA256SUMS
+          test "$(tar -xOf server.tar.gz REVISION)" = "$sha"
+          echo "RELEASE_SHA=$sha" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Install or upgrade over SSH
+        if: steps.release.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          [[ "$PUBLIC_ORIGIN" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/hosts"
+          hash=$(sha256sum server.tar.gz | cut -d' ' -f1)
+          ssh -T -p "$DEPLOY_PORT" -i "$keydir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/hosts" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "set -eu; umask 077; d=\$(mktemp -d); trap 'rm -rf -- \"\$d\"' EXIT; cd \"\$d\"; cat >server.tar.gz; echo '$hash  server.tar.gz' | sha256sum -c -; tar -xzf server.tar.gz; bash deploy/apply-server.sh '$RELEASE_SHA'" < server.tar.gz
+          curl --retry 12 --retry-all-errors --retry-delay 2 --max-time 10 -fsS "$PUBLIC_ORIGIN/api/account/session" -o session.json
+          jq -e '.team == true and .user == null and .can_setup == false' session.json
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$PUBLIC_ORIGIN/api/projects")" = 401
+          curl -fsS --max-time 10 "$PUBLIC_ORIGIN/" -o deployed.html
+          tar -xOf server.tar.gz server/web/dist/index.html | cmp - deployed.html
+          echo "已发布 \`$RELEASE_SHA\`" >> "$GITHUB_STEP_SUMMARY"

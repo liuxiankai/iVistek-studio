@@ -2,9 +2,11 @@
 
 面向现场代码保护的新构建入口见 [Windows 原生业务包发布](native-release.md)。以下安装工具尚未接入编译产物，仍属于源码安装。
 
+GitHub Actions 可预构建服务端网页，并在云主机用 Supervisor 管理服务。主机准备、发布与回退见 [云端 CI/CD](cloud-release.md)。
+
 当前支持从源码安装：服务端、工位端分别拥有独立安装目录、锁定依赖和版本记录。服务端运行构建后的正式网页，不使用 Vite。正式运行不需要 Node.js、pnpm 或 uv 常驻；安装和升级需要 uv，服务端还需要 Node.js 与 pnpm，依赖未缓存时需要联网。
 
-这是源码安装流程，不是离线 EXE/MSI 或签名发布包。默认网页仍只监听本机，远程网页登录和 HTTPS 尚未实现，跨机器 RPC 必须配置双向 TLS。Windows 开机运行、Linux systemd 和现场多机验收需在目标环境完成。
+这是源码安装流程。默认网页仅监听本机，远程访问通过 HTTPS 反向代理提供团队登录，跨机器 RPC 必须配置双向 TLS。Windows 开机运行、Linux systemd 和现场多机验收需在目标环境完成。
 
 ## 首次安装
 
