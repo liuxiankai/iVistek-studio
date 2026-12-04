@@ -4,6 +4,7 @@ import importlib
 import io
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -100,7 +101,7 @@ def test_real_decoder_uses_memory_after_consumer_pause(
     capture_module, _, _ = capture_modules
     binary = root / "station/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     # Only the decoder runs in the station environment; no station service is started.
-    monkeypatch.setattr(capture_module.sys, "executable", str(binary))
+    monkeypatch.setattr(sys, "executable", str(binary))
     video = tmp_path / "sample.avi"
     subprocess.run(
         [
@@ -166,7 +167,7 @@ def test_shared_decoder_keeps_position_when_detection_joins_and_leaves(
     capture_module, _, _ = capture_modules
     pipeline = importlib.import_module("ivistek_station.capture_pipeline")
     binary = root / "station/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    monkeypatch.setattr(capture_module.sys, "executable", str(binary))
+    monkeypatch.setattr(sys, "executable", str(binary))
     video = tmp_path / "shared.avi"
     subprocess.run(
         [

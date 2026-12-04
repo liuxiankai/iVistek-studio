@@ -44,7 +44,7 @@ jobs:
           version: '0.10.9'
       - run: uv sync --frozen
         working-directory: station
-      - run: uv sync --frozen --no-dev
+      - run: uv sync --frozen
         working-directory: server
       - uses: pnpm/action-setup@v4
         with:

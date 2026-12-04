@@ -45,10 +45,8 @@ services, trainer, training = services_fixture, trainer_fixture, training_fixtur
 
 @pytest.fixture
 def live(evaluation, monkeypatch):
-    validation, project, options, remote = evaluation
-    monkeypatch.setattr(
-        remote, "Info", lambda request, context: inference_pb.InferenceInfo(installed=True)
-    )
+    validation, project, options, _ = evaluation
+    monkeypatch.setattr(validation.client, "info", lambda: {"installed": True})
     stations = Stations(validation.db)
     identity = pb.StationIdentity(
         station_id="station-detection", registration_key="d" * 64, boot_id=uuid4().hex
