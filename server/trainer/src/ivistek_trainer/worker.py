@@ -15,13 +15,24 @@ from typing import Protocol
 
 import psutil
 
+from .history import Epoch, Recorder
 from .processes import stop_process_tree
-from .storage import ExportSpec, Job, atomic_json, digest, extract_dataset
+from .storage import ExportSpec, Job, digest, extract_dataset
 
 
 class TrainingProgress(Protocol):
     epoch: int
     metrics: Mapping[str, float]
+    lr: Mapping[str, float]
+    tloss: object
+    fitness: float | None
+    best_fitness: float | None
+    device: object
+    amp: object
+    batch_size: int
+    train_loader: object
+
+    def label_loss_items(self, loss_items: object, prefix: str) -> Mapping[str, float]: ...
 
 
 def parent_guard() -> None:
@@ -97,6 +108,8 @@ def execute(directory: Path) -> None:
         )
     engine = importlib.import_module("ultralytics")
     torch = importlib.import_module("torch")
+    from .detection import DeploymentTrainer
+
     # Disable remote experiment integrations; training is tracked by our own durable task.
     engine.settings.update({"sync": False, "wandb": False, "mlflow": False, "comet": False})
     cache = root / "pretrained"
@@ -116,17 +129,70 @@ def execute(directory: Path) -> None:
         shutil.copyfile(directory / spec.preset, temporary)
         temporary.replace(cached)
 
+    recorder = Recorder(directory / "progress.json")
+    training_started = time.monotonic()
+    epoch_pending = False
+
+    def epoch_started(trainer: TrainingProgress) -> None:
+        nonlocal epoch_pending
+        epoch_pending = True
+
+    def finite(values: Mapping[str, float]) -> dict[str, float]:
+        return {str(k): float(v) for k, v in values.items() if math.isfinite(float(v))}
+
     def progress(trainer: TrainingProgress) -> None:
-        metrics = trainer.metrics
-        values = {
-            str(key): float(value) for key, value in metrics.items() if math.isfinite(float(value))
-        }
-        atomic_json(
-            directory / "progress.json", {"epoch": int(trainer.epoch) + 1, "metrics": values}
+        nonlocal epoch_pending
+        # final_eval may increment trainer.epoch before emitting this callback.
+        # Only an actual training-epoch start can authorize a history sample.
+        if not epoch_pending:
+            return
+        values = finite(trainer.metrics)
+        values.update(finite(trainer.label_loss_items(trainer.tloss, prefix="train")))
+        values.update(finite(trainer.lr))
+        recorder.epoch(
+            Epoch(
+                epoch=int(trainer.epoch) + 1,
+                metrics=values,
+                elapsed_seconds=time.monotonic() - training_started,
+            ),
+            best=trainer.fitness is not None and trainer.fitness == trainer.best_fitness,
+        )
+        epoch_pending = False
+
+    def finished(trainer: TrainingProgress) -> None:
+        recorder.finish(finite(trainer.metrics))
+
+    def runtime(trainer: TrainingProgress) -> None:
+        nonlocal training_started
+        training_started = time.monotonic()
+        initial = Path(str(model.ckpt_path))
+        recorder.runtime(
+            {
+                "ultralytics": str(engine.__version__),
+                "torch": str(torch.__version__),
+                "cuda": str(torch.version.cuda or "未使用"),
+                "device": str(trainer.device),
+                "device_name": str(torch.cuda.get_device_name(trainer.device))
+                if str(trainer.device).startswith("cuda")
+                else "CPU",
+                "amp": str(bool(trainer.amp)).lower(),
+                "workers": str(getattr(trainer.train_loader, "num_workers", workers)),
+                "batch": str(trainer.batch_size),
+                "image_size": str(spec.image_size),
+                "seed": str(spec.seed),
+                "cache_requested": "ram" if use_cache else "off",
+                "initial_sha256": digest(initial) if initial.is_file() else "",
+                "validation_revision": "square-single-class-v1",
+                "nms_iou": "0.7",
+                "max_det": "1000",
+                "patience": "0",
+            }
         )
 
+    model.add_callback("on_train_start", runtime)
+    model.add_callback("on_train_epoch_start", epoch_started)
     model.add_callback("on_fit_epoch_end", progress)
-    model.add_callback("on_train_end", progress)
+    model.add_callback("on_train_end", finished)
     device = ("0" if torch.cuda.is_available() else "cpu") if spec.device == "auto" else spec.device
     workers = min(spec.workers, max(1, (os.cpu_count() or 2) // 2)) if device != "cpu" else 0
     use_cache = spec.image_cache == "auto" and cache_policy(
@@ -137,9 +203,13 @@ def execute(directory: Path) -> None:
         flush=True,
     )
     model.train(
+        trainer=DeploymentTrainer,
         data=str(directory / "dataset" / "data.yaml"),
         epochs=spec.epochs,
         imgsz=spec.image_size,
+        rect=False,
+        iou=0.7,
+        max_det=1000,
         batch=spec.batch,
         device=device,
         seed=spec.seed,

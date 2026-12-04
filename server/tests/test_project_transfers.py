@@ -273,7 +273,7 @@ def test_http_upload_download_and_same_upload_retry(portable):
 def test_actual_app_worker_import_export_survives_restart(portable, tmp_path, monkeypatch):
     import time
 
-    from conftest import free_port
+    from conftest import free_port, owner_client
     from ivistek_platform.app import create_app
     from ivistek_runtime.config import Deployment, Endpoint, Node
 
@@ -299,7 +299,7 @@ def test_actual_app_worker_import_export_survives_restart(portable, tmp_path, mo
             time.sleep(0.05)
         pytest.fail("Background project transfer did not complete")
 
-    with TestClient(create_app(config)) as client:
+    with owner_client(create_app(config)) as client:
         job = client.post(
             "/api/project-transfers",
             json={"request_id": uuid4().hex, "direction": "import", "name": "真实后台导入"},
@@ -318,6 +318,6 @@ def test_actual_app_worker_import_export_survives_restart(portable, tmp_path, mo
         completed(client, job["id"])
         archive = client.get(f"/api/project-transfers/{job['id']}/download").content
         assert archive.startswith(b"PK")
-    with TestClient(create_app(config)) as client:
+    with owner_client(create_app(config)) as client:
         assert client.get(f"/api/projects/{project_id}").json()["image_count"] == 3
         assert client.get(f"/api/project-transfers/{job['id']}/download").content == archive

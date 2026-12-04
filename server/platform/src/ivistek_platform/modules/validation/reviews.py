@@ -8,11 +8,14 @@ from uuid import UUID
 from pydantic import Field
 
 from ...infrastructure.database import Database
+from ..annotations.service import Annotations, Box, box_contents
+from ..datasets.models import SnapshotImage
 from ..projects.models import BusinessError, Input, now
 from ..projects.repository import require_project
+from .comparison import NEW_ISSUES, PAIRED_RESULTS, require_model_pair
 from .service import Validations
 
-ReviewFilter = Literal["all", "pending", "resolved"]
+ReviewFilter = Literal["all", "pending", "resolved", "confirmed", "corrected"]
 
 
 class ReviewAdd(Input):
@@ -112,6 +115,31 @@ class Reviews:
                 ).rowcount
             return {"added": added, "existing": len(images) - added, "total": len(images)}
 
+    def add_new_issues(self, project_id: str, run_id: str, baseline_id: str) -> dict[str, int]:
+        with self.db.connect(write=True) as connection:
+            require_project(connection, project_id, editable=True)
+            require_model_pair(connection, project_id, run_id, baseline_id)
+            selection = "SELECT c.image_id" + PAIRED_RESULTS + " AND " + NEW_ISSUES
+            pair = (run_id, baseline_id)
+            totals = connection.execute(
+                "SELECT count(*) AS total,count(*) FILTER (WHERE i.deleted_at IS NULL) AS active "
+                f"FROM images i WHERE i.id IN ({selection})",
+                pair,
+            ).fetchone()
+            stamp = now()
+            added = connection.execute(
+                """INSERT INTO validation_reviews(run_id,image_id,status,created_at,updated_at)
+                   SELECT ?,i.id,'pending',?,? FROM images i WHERE i.deleted_at IS NULL """
+                f"AND i.id IN ({selection}) ON CONFLICT(run_id,image_id) DO NOTHING",
+                (run_id, stamp, stamp, *pair),
+            ).rowcount
+            return {
+                "added": added,
+                "existing": totals["active"] - added,
+                "trashed": totals["total"] - totals["active"],
+                "total": totals["total"],
+            }
+
     def list(
         self,
         project_id: str,
@@ -121,24 +149,48 @@ class Reviews:
         search: str,
         focus: str | None = None,
         page_size: int = 48,
+        new_issues_baseline: str | None = None,
     ) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
             args: list[object] = [project_id]
+            baseline_name = None
             where = " WHERE r.project_id=? AND i.deleted_at IS NULL"
-            if run_id:
+            if new_issues_baseline:
+                if not run_id:
+                    raise BusinessError(422, "查看新增问题需要指定当前验证记录")
+                _, baseline = require_model_pair(
+                    connection, project_id, run_id, new_issues_baseline
+                )
+                baseline_name = baseline["name"]
+                where += (
+                    " AND q.image_id IN (SELECT c.image_id"
+                    + PAIRED_RESULTS
+                    + " AND "
+                    + NEW_ISSUES
+                    + ")"
+                )
+                args.extend((run_id, new_issues_baseline))
+            elif run_id:
                 Validations.require(connection, project_id, run_id)
+            if run_id:
                 where += " AND q.run_id=?"
                 args.append(run_id)
             if search:
                 where += " AND instr(lower(i.filename),lower(?))>0"
                 args.append(search)
             totals = connection.execute(
-                f"SELECT count(*) AS total,coalesce(sum({PENDING}),0) AS pending" + JOIN + where,
+                f"SELECT count(*) AS total,count(*) FILTER (WHERE {PENDING}) AS pending, "
+                f"count(*) FILTER (WHERE NOT {PENDING} AND q.status='corrected') AS corrected"
+                + JOIN
+                + where,
                 args,
             ).fetchone()
             if status != "all":
                 where += " AND " + (PENDING if status == "pending" else f"NOT {PENDING}")
+            if status in ("confirmed", "corrected"):
+                where += " AND q.status=?"
+                args.append(status)
             if focus:
                 if not run_id:
                     raise BusinessError(422, "定位复核图片时必须指定来源验证")
@@ -152,13 +204,11 @@ class Reviews:
                 if not location:
                     raise BusinessError(404, "此图片不在当前复核列表中")
                 page = (location[0] - 1) // page_size + 1
-            total = (
-                totals["total"]
-                if status == "all"
-                else totals["pending"]
-                if status == "pending"
-                else totals["total"] - totals["pending"]
-            )
+            resolved = totals["total"] - totals["pending"]
+            counts = dict(totals) | {
+                "resolved": resolved,
+                "confirmed": resolved - totals["corrected"],
+            }
             rows = connection.execute(
                 SELECT
                 + JOIN
@@ -168,14 +218,11 @@ class Reviews:
             )
             return {
                 "items": [review_item(row) for row in rows],
-                "total": total,
+                "total": counts["total" if status == "all" else status],
                 "page": page,
                 "page_size": page_size,
-                "counts": {
-                    "total": totals["total"],
-                    "pending": totals["pending"],
-                    "resolved": totals["total"] - totals["pending"],
-                },
+                "counts": counts,
+                "new_issues_baseline_name": baseline_name,
             }
 
     @staticmethod
@@ -218,11 +265,22 @@ class Reviews:
                 raise BusinessError(409, "复核记录已被更新，请刷新后重试")
             if values.status != "pending" and row["annotation_state"] not in {"completed", "empty"}:
                 raise BusinessError(409, "请先保存目标标注，或明确标记为无目标，再完成复核")
-            if (
-                values.status == "corrected"
-                and values.annotation_revision <= row["source_revision"]
-            ):
-                raise BusinessError(409, "标注尚未修改；确认原标注正确时请选择“标注无误”")
+            if values.status != "pending":
+                snapshot = connection.execute(
+                    "SELECT d.snapshot_json FROM dataset_images d JOIN validation_runs r ON r.dataset_id=d.version_id WHERE r.id=? AND d.image_id=?",
+                    (run_id, image_id),
+                ).fetchone()
+                frozen = SnapshotImage.model_validate_json(snapshot[0])
+                document = Annotations.document(connection, image_id)
+                objects = document["objects"]
+                assert isinstance(objects, list)
+                same_labels = frozen.state == document["state"] and box_contents(
+                    frozen.objects
+                ) == box_contents([Box.model_validate(box) for box in objects])
+                if same_labels and values.status == "corrected":
+                    raise BusinessError(409, "标注尚未修改，确认原标注正确时请选择“标注无误”")
+                if not same_labels and values.status == "confirmed":
+                    raise BusinessError(409, "当前标注与来源快照不同，请核对后选择“标注已修正”")
             connection.execute(
                 "UPDATE validation_reviews SET status=?,annotation_revision=?,note=?,version=version+1,updated_at=? WHERE run_id=? AND image_id=?",
                 (

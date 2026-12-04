@@ -2,10 +2,12 @@
 import { NButton, NButtonGroup, NAlert, NInput, NInputGroup } from 'naive-ui'
 import { onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Search, FolderOpen, ArrowRight, Images, Tags, Upload } from '@lucide/vue'
+import { Plus, Search, FolderOpen, ScanLine, Upload } from '@lucide/vue'
 import PagePagination from '../../components/PagePagination.vue'
 import { message, request } from '../../lib/http'
+import ProjectCover from './ProjectCover.vue'
 import ProjectForm from './ProjectForm.vue'
+import { manager } from '../accounts/session'
 import ProjectTransferDialog from './ProjectTransferDialog.vue'
 import { dateLabel, type Page, type Project } from './api'
 
@@ -63,37 +65,11 @@ watch([page, pageSize, archived], () => void load(), { immediate: true })
 onUnmounted(() => controller?.abort())
 </script>
 <template>
-  <header class="page-header">
-    <div>
-      <h1>项目管理</h1>
-      <p>组织现场图片与标注类别，管理每个检测项目。</p>
-    </div>
-    <div class="project-header-actions">
-      <NButton @click="importing = true"><Upload :size="17" />导入项目</NButton>
-      <NButton type="primary" @click="creating = true"><Plus :size="17" />创建项目</NButton>
-    </div>
+  <header class="page-header project-directory-heading">
+    <h1>项目管理</h1>
+    <span v-if="!error && !loading" class="project-list-total">{{ total }} 个项目</span>
   </header>
   <div class="toolbar project-list-toolbar">
-    <div class="project-list-filter">
-      <NButtonGroup aria-label="项目状态">
-        <NButton
-          :type="!archived ? 'primary' : 'default'"
-          :secondary="!archived"
-          :aria-pressed="!archived"
-          @click="setArchived(false)"
-        >
-          进行中</NButton
-        ><NButton
-          :type="archived ? 'primary' : 'default'"
-          :secondary="archived"
-          :aria-pressed="archived"
-          @click="setArchived(true)"
-        >
-          已归档
-        </NButton>
-      </NButtonGroup>
-      <span v-if="!error && !loading" class="project-list-total">{{ total }} 个项目</span>
-    </div>
     <form class="search-field" role="search" @submit.prevent="filter">
       <NInputGroup
         ><NInput
@@ -105,6 +81,27 @@ onUnmounted(() => controller?.abort())
         ><NButton attr-type="submit">搜索</NButton></NInputGroup
       >
     </form>
+    <NButtonGroup aria-label="项目状态">
+      <NButton
+        :type="!archived ? 'primary' : 'default'"
+        :secondary="!archived"
+        :aria-pressed="!archived"
+        @click="setArchived(false)"
+      >
+        进行中</NButton
+      ><NButton
+        :type="archived ? 'primary' : 'default'"
+        :secondary="archived"
+        :aria-pressed="archived"
+        @click="setArchived(true)"
+      >
+        已归档
+      </NButton>
+    </NButtonGroup>
+    <div v-if="manager" class="project-header-actions">
+      <NButton @click="importing = true"><Upload :size="17" />导入项目</NButton>
+      <NButton type="primary" @click="creating = true"><Plus :size="17" />创建项目</NButton>
+    </div>
   </div>
   <NAlert v-if="error" class="feedback" type="error" :show-icon="false" role="alert"
     >{{ error }} <NButton @click="load">重试</NButton></NAlert
@@ -112,17 +109,29 @@ onUnmounted(() => controller?.abort())
   <div v-if="loading" class="loading-state" role="status">正在加载项目…</div>
   <div v-else-if="!error && !projects.length" class="empty-state">
     <FolderOpen :size="38" :stroke-width="1.3" />
-    <h2>{{ search ? '没有匹配的项目' : archived ? '暂无归档项目' : '从第一个项目开始' }}</h2>
+    <h2>
+      {{
+        search
+          ? '没有匹配的项目'
+          : archived
+            ? '暂无归档项目'
+            : manager
+              ? '从第一个项目开始'
+              : '尚未分配项目'
+      }}
+    </h2>
     <p>
       {{
         search
           ? '试试其他名称，或清空搜索条件。'
           : archived
             ? '归档后的项目仍保留图片与类别，可随时恢复。'
-            : '创建项目后，配置零件类别并导入现场图片。'
+            : manager
+              ? '创建项目后，配置零件类别并导入现场图片。'
+              : '请联系工作空间管理员或项目负责人分配项目，分配后刷新本页即可查看。'
       }}
     </p>
-    <NButton v-if="!search && !archived" type="primary" @click="creating = true">
+    <NButton v-if="!search && !archived && manager" type="primary" @click="creating = true">
       <Plus :size="16" />创建项目
     </NButton>
   </div>
@@ -133,24 +142,16 @@ onUnmounted(() => controller?.abort())
       :to="`/projects/${project.id}/images`"
       class="project-card"
     >
-      <div class="card-top">
-        <span class="project-symbol"><FolderOpen :size="20" /></span>
+      <ProjectCover :project="project" />
+      <div class="project-card-body" :title="project.description || undefined">
+        <span class="project-task"><ScanLine :size="13" />目标检测</span>
         <h2 :title="project.name">{{ project.name }}</h2>
-        <span class="tag">{{ project.archived ? '已归档' : '目标检测' }}</span>
+        <time :datetime="project.updated_at">更新于 {{ dateLabel(project.updated_at) }}</time>
+        <p>
+          {{ project.image_count.toLocaleString() }} 张图片<span>·</span
+          >{{ project.category_count }} 个类别
+        </p>
       </div>
-      <p class="project-description">{{ project.description || '暂无项目说明' }}</p>
-      <div class="project-counts">
-        <span
-          ><Images :size="15" /><strong>{{ project.image_count.toLocaleString() }}</strong>
-          张图片</span
-        ><span
-          ><Tags :size="15" /><strong>{{ project.category_count }}</strong> 个类别</span
-        >
-      </div>
-      <footer>
-        <span>更新于 {{ dateLabel(project.updated_at) }}</span
-        ><span class="card-open">打开项目<ArrowRight :size="14" /></span>
-      </footer>
     </RouterLink>
   </div>
   <PagePagination

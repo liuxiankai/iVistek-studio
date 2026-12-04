@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { runsModels, managesProject } from '../accounts/session'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NSelect, NTable, useMessage } from 'naive-ui'
 import { Plus, Download, Trash2, RefreshCw } from '@lucide/vue'
 import AppDialog from '../../components/AppDialog.vue'
@@ -9,11 +10,16 @@ import { request, message } from '../../lib/http'
 import { dateLabel, imageUrl, projectPath, type Page, type Project } from '../projects/api'
 import AnnotationCanvas from '../annotations/AnnotationCanvas.vue'
 import DatasetCreateDialog from './DatasetCreateDialog.vue'
+import type { ValidationRun } from '../validation/api'
+import DatasetDeleteDialog from './DatasetDeleteDialog.vue'
+import DatasetLineage from './DatasetLineage.vue'
+import ImageReferences from '../projects/ImageReferences.vue'
 import DatasetReportView from './DatasetReport.vue'
 import { splitLabels, type DatasetImage, type DatasetVersion } from './api'
 
 const props = defineProps<{ project: Project }>()
 const route = useRoute()
+const router = useRouter()
 const emit = defineEmits<{ changed: [] }>()
 const notices = useMessage()
 const versions = ref<DatasetVersion[]>([]),
@@ -25,9 +31,9 @@ const versions = ref<DatasetVersion[]>([]),
 const selected = ref<DatasetVersion | null>(null),
   createBase = ref<DatasetVersion | null>(null),
   creating = ref(false),
-  removing = ref(false),
-  deleting = ref(false),
-  deleteError = ref('')
+  sourceRun = ref<ValidationRun | null>(null),
+  removing = ref<DatasetVersion | null>(null)
+const deletionResult = ref<{ name: string; reclaimable_images: number; recycle_href: string }>()
 const images = ref<DatasetImage[]>([]),
   imageTotal = ref(0),
   imagePage = ref(1),
@@ -61,21 +67,33 @@ async function load(target = 1) {
     versions.value = result.items
     total.value = result.total
     page.value = target
-    if (!selected.value && result.items[0]) await select(result.items[0])
+    if (
+      !selected.value &&
+      result.items[0] &&
+      !route.query.review &&
+      typeof route.query.version !== 'string'
+    )
+      await select(result.items[0])
   } catch (cause) {
     if (!disposed) error.value = message(cause)
   } finally {
     loading.value = false
   }
 }
-function create(version: DatasetVersion | null = null) {
+function create(version: DatasetVersion | null = null, run: ValidationRun | null = null) {
+  sourceRun.value = run
   createBase.value = version
   creating.value = true
+}
+function closeCreate() {
+  creating.value = false
+  if (route.query.review) void router.replace({ query: { version: createBase.value?.id } })
 }
 async function created(version: DatasetVersion) {
   creating.value = false
   notices.success('数据集版本已固定')
   await select(version)
+  await router.replace({ query: { version: version.id } })
   await load()
   emit('changed')
 }
@@ -85,6 +103,10 @@ async function select(version: DatasetVersion) {
   preview.value = null
   exportError.value = ''
   await loadImages()
+}
+function chooseVersion(version: DatasetVersion) {
+  if (route.query.version === version.id) void select(version)
+  else void router.push({ query: { version: version.id } })
 }
 async function loadImages(target = 1) {
   if (!selected.value) return
@@ -110,25 +132,17 @@ async function loadImages(target = 1) {
   }
 }
 function confirmRemove() {
-  removing.value = true
-  deleteError.value = ''
+  removing.value = selected.value
 }
-async function remove() {
-  if (!selected.value || deleting.value) return
-  deleting.value = true
-  deleteError.value = ''
-  try {
-    await request(`${base()}/${selected.value.id}`, { method: 'DELETE' })
-    selected.value = null
-    removing.value = false
-    notices.success('版本已删除，工作区图片和标注保留')
-    await load()
-    emit('changed')
-  } catch (cause) {
-    deleteError.value = message(cause)
-  } finally {
-    deleting.value = false
-  }
+async function removed(result: { name: string; reclaimable_images: number; recycle_href: string }) {
+  deletionResult.value = result
+  versions.value = versions.value.filter((version) => version.id !== removing.value?.id)
+  selected.value = null
+  removing.value = null
+  notices.success('版本已删除，工作区图片和标注保留')
+  if (route.query.version) await router.replace({ query: { ...route.query, version: undefined } })
+  await load()
+  emit('changed')
 }
 async function exportVersion() {
   if (!selected.value || exporting.value) return
@@ -165,16 +179,42 @@ async function exportVersion() {
 }
 onMounted(async () => {
   await load()
-  if (typeof route.query.version === 'string') {
+  await selectLinkedVersion()
+})
+let linkGeneration = 0
+async function selectLinkedVersion() {
+  const generation = ++linkGeneration
+  if (typeof route.query.version === 'string' || typeof route.query.review === 'string') {
+    selected.value = null
+    imageController?.abort()
+    images.value = []
+    error.value = ''
     try {
+      const run =
+        typeof route.query.review === 'string'
+          ? await request<ValidationRun>(
+              `${projectPath(props.project.id)}/validations/${encodeURIComponent(route.query.review)}`,
+            )
+          : null
+      if (disposed || generation !== linkGeneration) return
       const version = await request<DatasetVersion>(
-        `${base()}/${encodeURIComponent(route.query.version)}`,
+        `${base()}/${encodeURIComponent(run?.dataset_id ?? String(route.query.version))}`,
       )
-      if (!disposed) await select(version)
+      if (disposed || generation !== linkGeneration) return
+      if (run && !(props.project.archived || !runsModels(props.project))) create(version, run)
+      await select(version)
     } catch (cause) {
-      if (!disposed) error.value = message(cause)
+      if (!disposed && generation === linkGeneration) error.value = message(cause)
     }
+  } else if (!selected.value && versions.value[0]) {
+    await select(versions.value[0])
   }
+}
+watch([() => route.query.version, () => route.query.review], () => {
+  creating.value = false
+  preview.value = null
+  removing.value = null
+  void selectLinkedVersion()
 })
 onUnmounted(() => {
   disposed = true
@@ -183,6 +223,12 @@ onUnmounted(() => {
 })
 </script>
 <template>
+  <NAlert v-if="deletionResult" type="info" :show-icon="false">
+    已删除「{{ deletionResult.name }}」快照，本次未删除原图。预览时有
+    {{ deletionResult.reclaimable_images }} 张图片可进一步回收。
+    <RouterLink :to="deletionResult.recycle_href">查看可清理的回收站图片</RouterLink
+    >，永久删除前会重新检查。
+  </NAlert>
   <div class="panel-heading">
     <div>
       <h2>数据集版本</h2>
@@ -190,7 +236,7 @@ onUnmounted(() => {
     </div>
     <div class="project-header-actions">
       <NButton :loading="loading" @click="load(page)"><RefreshCw :size="14" />刷新</NButton
-      ><NButton v-if="!project.archived" type="primary" @click="create()"
+      ><NButton v-if="!(project.archived || !runsModels(project))" type="primary" @click="create()"
         ><Plus :size="15" />创建版本</NButton
       >
     </div>
@@ -201,7 +247,9 @@ onUnmounted(() => {
   <div v-if="!loading && !versions.length && !error" class="empty-state">
     <h2>还没有数据集版本</h2>
     <p>先完成标注，再检查数据并创建第一个版本。</p>
-    <NButton v-if="!project.archived" @click="create()">创建第一个版本</NButton>
+    <NButton v-if="!(project.archived || !runsModels(project))" @click="create()"
+      >创建第一个版本</NButton
+    >
   </div>
   <div v-if="versions.length" class="table-wrap">
     <NTable :bordered="false" size="small"
@@ -230,7 +278,7 @@ onUnmounted(() => {
             {{ version.report.splits.test }}
           </td>
           <td>{{ dateLabel(version.created_at) }}</td>
-          <td><NButton text type="primary" @click="select(version)">查看版本</NButton></td>
+          <td><NButton text type="primary" @click="chooseVersion(version)">查看版本</NButton></td>
         </tr>
       </tbody></NTable
     >
@@ -257,7 +305,7 @@ onUnmounted(() => {
       </div>
       <div class="project-header-actions">
         <RouterLink
-          v-if="!project.archived"
+          v-if="!(project.archived || !runsModels(project))"
           v-slot="{ href, navigate }"
           custom
           :to="`/projects/${project.id}/training?dataset=${selected.id}`"
@@ -265,11 +313,16 @@ onUnmounted(() => {
             >用于训练</NButton
           ></RouterLink
         >
-        <NButton v-if="!project.archived" @click="create(selected)">创建迭代版本</NButton
-        ><NButton :loading="exporting" :disabled="exporting" @click="exportVersion"
+        <NButton v-if="!(project.archived || !runsModels(project))" @click="create(selected)"
+          >创建迭代版本</NButton
+        ><NButton
+          v-if="managesProject(project)"
+          :loading="exporting"
+          :disabled="exporting"
+          @click="exportVersion"
           ><Download :size="14" />导出 YOLO</NButton
-        ><NButton v-if="!project.archived" :disabled="exporting" @click="confirmRemove"
-          ><Trash2 :size="14" />删除版本</NButton
+        ><NButton v-if="managesProject(project)" :disabled="exporting" @click="confirmRemove"
+          ><Trash2 :size="14" />引用与删除影响</NButton
         >
       </div>
     </div>
@@ -277,6 +330,7 @@ onUnmounted(() => {
       exportError
     }}</NAlert>
     <p v-if="exporting" class="muted" role="status">正在核验原图并打包，请保持页面打开…</p>
+    <DatasetLineage :version="selected" />
     <DatasetReportView :report="selected.report" :iteration="!!selected.base_version_id" />
     <div class="panel-heading subheading">
       <h2>
@@ -332,28 +386,19 @@ onUnmounted(() => {
     v-if="creating"
     :project-id="project.id"
     :base="createBase"
-    @close="creating = false"
+    :run="sourceRun"
+    @close="closeCreate"
     @created="created"
   />
-  <AppDialog
-    v-if="removing && selected"
-    title="删除数据集版本"
-    :busy="deleting"
-    @close="removing = false"
-    ><div class="dialog-body">
-      <p>确定删除「{{ selected.name }}」？工作区图片和标注会保留，此版本快照将不可恢复。</p>
-      <p class="muted">已被后续版本作为基础的版本不能删除。</p>
-      <NAlert v-if="deleteError" type="error" :show-icon="false" role="alert">{{
-        deleteError
-      }}</NAlert>
-    </div>
-    <footer class="dialog-footer">
-      <NButton :disabled="deleting" @click="removing = false">保留版本</NButton
-      ><NButton type="error" :loading="deleting" :disabled="deleting" @click="remove"
-        >确认删除版本</NButton
-      >
-    </footer></AppDialog
-  >
+  <DatasetDeleteDialog
+    v-if="removing"
+    :key="removing.id"
+    :project-id="project.id"
+    :version-id="removing.id"
+    :name="removing.name"
+    @close="removing = null"
+    @deleted="removed"
+  />
   <AppDialog
     v-if="preview && selected"
     :title="`${selected.name} · ${preview.filename}`"
@@ -376,6 +421,13 @@ onUnmounted(() => {
       {{
         preview.state === 'empty' ? '已确认无目标' : `${preview.objects.length} 个目标`
       }}，此处仅查看版本快照。
-    </p></AppDialog
-  >
+    </p>
+    <div class="dialog-body">
+      <ImageReferences
+        show-location
+        :project-id="project.id"
+        :image-id="preview.id"
+        @navigate="preview = null"
+      /></div
+  ></AppDialog>
 </template>

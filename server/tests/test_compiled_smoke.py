@@ -19,7 +19,7 @@ import httpx
 import psutil
 import pytest
 import test_validation as fixtures
-from conftest import free_port
+from conftest import free_port, sign_in_owner
 from ivistek_contracts.v1 import inference_pb2 as inference_pb
 from ivistek_platform.modules.validation.client import InferenceClient
 from ivistek_runtime.config import Deployment, Endpoint, Node, Remote, Web, load
@@ -190,7 +190,8 @@ def test_compiled_web_plugin_discovery_station_registration_and_video(
             base_url=f"http://127.0.0.1:{config.web.port}", trust_env=False, timeout=15
         ) as client,
     ):
-        wait_for(lambda: client.get("/api/system").status_code == 200, platform_process)
+        wait_for(lambda: client.get("/api/account/session").status_code == 200, platform_process)
+        sign_in_owner(client)
         page = client.get("/")
         assert page.status_code == 200 and '<div id="app">' in page.text
         for route in ("/projects", "/detection", "/detection-records", "/stations", "/system"):

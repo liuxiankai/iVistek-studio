@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { platformAdmin, managesProject } from '../accounts/session'
 import {
   NButton,
   NButtonGroup,
@@ -6,6 +7,7 @@ import {
   NCheckbox,
   NInput,
   NInputGroup,
+  NPopover,
   NSelect,
   useMessage,
 } from 'naive-ui'
@@ -14,6 +16,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { Images, Search, Trash2, Maximize2, LayoutGrid, Grid3X3, Eraser } from '@lucide/vue'
 import AppDialog from '../../components/AppDialog.vue'
 import PagePagination from '../../components/PagePagination.vue'
+import ImagePreviewDialog from './ImagePreviewDialog.vue'
 import { stateLabels } from '../annotations/api'
 import { message, request } from '../../lib/http'
 import { useImageMarquee } from './useImageMarquee'
@@ -39,6 +42,8 @@ const items = ref<DataImage[]>([]),
   total = ref(0),
   page = ref(1),
   pageSize = ref(48)
+const annotationState = ref('')
+const appliedSearch = ref('')
 const search = ref(''),
   batch = ref(typeof route.query.batch === 'string' ? route.query.batch : ''),
   loading = ref(true),
@@ -72,7 +77,11 @@ const {
 } = useImageMarquee(
   grid,
   selected,
-  () => !loading.value && !locked.value && !preview.value && !props.project.archived,
+  () =>
+    !loading.value &&
+    !locked.value &&
+    !preview.value &&
+    !(props.project.archived || !managesProject(props.project)),
 )
 const rectangleStyle = computed(() =>
   rectangle.value
@@ -84,8 +93,28 @@ const rectangleStyle = computed(() =>
       }
     : undefined,
 )
+const previewIndex = computed(() => items.value.findIndex((item) => item.id === preview.value?.id))
+async function stepPreview(offset: number) {
+  const origin = preview.value
+  if (!origin || loading.value || previewIndex.value < 0) return
+  const next = previewIndex.value + offset
+  const item = items.value[next]
+  if (item) {
+    preview.value = item
+    return
+  }
+  const target = page.value + offset
+  if (target < 1 || target > Math.ceil(total.value / pageSize.value)) return
+  const loaded = await load(target, appliedSearch.value)
+  if (preview.value !== origin) return
+  if (loaded) preview.value = (offset > 0 ? loaded[0] : loaded.at(-1)) ?? null
+  else if (error.value) notices.error(error.value)
+}
 function openPreview(item: DataImage, event: MouseEvent) {
-  if ((event.ctrlKey || event.metaKey || event.shiftKey) && !props.project.archived) {
+  if (
+    (event.ctrlKey || event.metaKey || event.shiftKey) &&
+    !(props.project.archived || !managesProject(props.project))
+  ) {
     select(item.id, event.shiftKey || !selected.value.includes(item.id))
   } else preview.value = item
 }
@@ -93,7 +122,8 @@ const allSelected = computed(
   () => !!items.value.length && selected.value.length === items.value.length,
 )
 function select(id: string, checked: boolean) {
-  if (loading.value || locked.value || props.project.archived) return
+  if (loading.value || locked.value || props.project.archived || !managesProject(props.project))
+    return
   selected.value = checked
     ? [...new Set([...selected.value, id])]
     : selected.value.filter((value) => value !== id)
@@ -104,14 +134,22 @@ const batchOptions = computed(() => [
   ...batches.value.map((item) => ({ label: item.name, value: item.id })),
 ])
 function confirmRemove(images: DataImage[]) {
-  if (locked.value || loading.value || props.project.archived || !images.length) return
+  if (
+    locked.value ||
+    loading.value ||
+    props.project.archived ||
+    !managesProject(props.project) ||
+    !images.length
+  )
+    return
   removing.value = [...images]
   preview.value = null
   result.value = undefined
   actionError.value = ''
 }
 function confirmClear() {
-  if (locked.value || loading.value || props.project.archived) return
+  if (locked.value || loading.value || props.project.archived || !managesProject(props.project))
+    return
   const images = items.value.filter((item) => selected.value.includes(item.id))
   if (!images.length) return
   if (
@@ -128,7 +166,14 @@ function confirmClear() {
   preview.value = null
 }
 async function clearAnnotations() {
-  if (!clearing.value || busy.value || clearResult.value || props.project.archived) return
+  if (
+    !clearing.value ||
+    busy.value ||
+    clearResult.value ||
+    props.project.archived ||
+    !managesProject(props.project)
+  )
+    return
   busy.value = true
   actionError.value = ''
   try {
@@ -160,17 +205,17 @@ async function clearAnnotations() {
     busy.value = false
   }
 }
-async function load(target = 1) {
+async function load(target = 1, filename = search.value): Promise<DataImage[] | undefined> {
   controller?.abort()
   const current = new AbortController()
   controller = current
   loading.value = true
   selected.value = []
   error.value = ''
-  page.value = target
   try {
     const query = new URLSearchParams({
-      search: search.value,
+      search: filename,
+      annotation_state: annotationState.value,
       batch_id: batch.value,
       page: String(target),
       page_size: String(pageSize.value),
@@ -180,12 +225,14 @@ async function load(target = 1) {
       { signal: current.signal },
     )
     if (current.signal.aborted) return
+    page.value = target
+    appliedSearch.value = filename
     items.value = result.items
     total.value = result.total
     if (!result.items.length && target > 1) {
-      void load(target - 1)
-      return
+      return await load(target - 1, filename)
     }
+    return result.items
   } catch (cause) {
     if (!current.signal.aborted) error.value = message(cause)
   } finally {
@@ -197,7 +244,14 @@ function aiSaved() {
   emit('changed')
 }
 async function remove() {
-  if (!removing.value || busy.value || result.value || props.project.archived) return
+  if (
+    !removing.value ||
+    busy.value ||
+    result.value ||
+    props.project.archived ||
+    !managesProject(props.project)
+  )
+    return
   busy.value = true
   actionError.value = ''
   try {
@@ -255,6 +309,18 @@ onBeforeRouteUpdate(() => !busy.value)
         :disabled="locked"
         @update:value="load()"
       />
+      <NSelect
+        v-model:value="annotationState"
+        class="annotation-filter"
+        size="small"
+        aria-label="筛选标注状态"
+        :options="[
+          { value: '', label: '全部标注状态' },
+          ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
+        ]"
+        :disabled="locked"
+        @update:value="load()"
+      />
       <form class="search-field" role="search" @submit.prevent="!locked && load()">
         <NInputGroup
           ><NInput
@@ -291,7 +357,10 @@ onBeforeRouteUpdate(() => !busy.value)
       </NButtonGroup>
     </div>
   </div>
-  <div v-if="!project.archived && items.length && !error" class="image-selection-bar">
+  <div
+    v-if="!(project.archived || !managesProject(project)) && items.length && !error"
+    class="image-selection-bar"
+  >
     <NCheckbox
       :checked="allSelected"
       :indeterminate="!!selected.length && !allSelected"
@@ -299,57 +368,65 @@ onBeforeRouteUpdate(() => !busy.value)
       @update:checked="selected = $event ? items.map((item) => item.id) : []"
       >全选当前页</NCheckbox
     >
-    <span class="muted">已选 {{ selected.length }} 张 · 翻页或筛选后清空选择</span>
-    <NButton
-      size="small"
-      :disabled="!selected.length || locked || loading || project.archived"
-      @click="aiImages = [...selected]"
-      >AI 辅助标注</NButton
+    <span class="muted"
+      >已选 {{ selected.length }} 张<span v-if="selected.length"> · 翻页后清空</span></span
     >
-    <NButton
-      size="small"
-      :disabled="!selected.length || selected.length > 50 || locked || loading"
-      @click="openAssistant(project.id, selected)"
-      >交给 AI 助手</NButton
-    >
-    <RouterLink v-slot="{ href, navigate }" custom :to="`/projects/${project.id}/ai-tasks`">
-      <NButton tag="a" size="small" :disabled="locked" :href="href" @click="navigate"
-        >查看 AI 任务</NButton
+    <template v-if="selected.length">
+      <NButton
+        v-if="platformAdmin"
+        size="small"
+        :disabled="
+          !selected.length || locked || loading || project.archived || !managesProject(project)
+        "
+        @click="aiImages = [...selected]"
+        >AI 辅助标注</NButton
       >
-    </RouterLink>
-    <NButton size="small" :disabled="!selected.length || locked || loading" @click="selected = []"
-      >取消选择</NButton
-    >
-    <NButton
-      size="small"
-      type="error"
-      secondary
-      :disabled="!selected.length || locked || loading"
-      @click="confirmRemove(items.filter((item) => selected.includes(item.id)))"
-      ><Trash2 :size="14" />批量删除</NButton
-    >
-    <NButton size="small" :disabled="!selected.length || locked || loading" @click="confirmClear">
-      <Eraser :size="14" />批量清空标注
-    </NButton>
+      <NButton
+        v-if="platformAdmin"
+        size="small"
+        :disabled="!selected.length || selected.length > 50 || locked || loading"
+        @click="openAssistant(project.id, selected)"
+        >交给 AI 助手</NButton
+      >
+
+      <NButton size="small" :disabled="!selected.length || locked || loading" @click="selected = []"
+        >取消选择</NButton
+      >
+      <NButton
+        size="small"
+        type="error"
+        secondary
+        :disabled="!selected.length || locked || loading"
+        @click="confirmRemove(items.filter((item) => selected.includes(item.id)))"
+        ><Trash2 :size="14" />批量删除</NButton
+      >
+      <NButton size="small" :disabled="!selected.length || locked || loading" @click="confirmClear">
+        <Eraser :size="14" />批量清空标注
+      </NButton>
+    </template>
+    <NPopover trigger="click" placement="bottom-end">
+      <template #trigger><NButton quaternary size="small">框选快捷键</NButton></template>
+      拖动鼠标框选 · Ctrl / ⌘ 切换选择 · Shift 追加 · Esc 撤销最近一次框选
+    </NPopover>
   </div>
-  <p v-if="!project.archived && items.length && !error" class="image-selection-help">
-    按住鼠标左键拖动框选 · Ctrl / ⌘ 追加或取消选择 · Shift 追加选择 · Esc
-    撤销最近一次框选（松开后也有效）
-  </p>
   <NAlert v-if="error" class="feedback" type="error" :show-icon="false" role="alert">
     {{ error }} <NButton @click="load(page)">重试</NButton>
   </NAlert>
   <div v-if="loading" class="loading-state">正在加载图片…</div>
   <div v-else-if="!error && !items.length" class="empty-state">
     <Images :size="36" />
-    <h2>{{ search || batch ? '没有匹配的图片' : '项目中还没有图片' }}</h2>
+    <h2>{{ search || batch || annotationState ? '没有匹配的图片' : '项目中还没有图片' }}</h2>
     <p>
       {{
-        search || batch ? '请调整文件名或批次筛选条件。' : '可导入图片，或从视频中抽帧生成图片。'
+        search || batch || annotationState
+          ? '请调整文件名、导入批次或标注状态。'
+          : '可导入图片，或从视频中抽帧生成图片。'
       }}
     </p>
     <RouterLink
-      v-if="!project.archived && !search && !batch"
+      v-if="
+        !(project.archived || !managesProject(project)) && !search && !batch && !annotationState
+      "
       v-slot="{ href, navigate }"
       custom
       :to="`/projects/${project.id}/imports`"
@@ -375,7 +452,7 @@ onBeforeRouteUpdate(() => !busy.value)
       class="image-card"
       :class="{ 'is-selected': selected.includes(item.id) }"
     >
-      <div v-if="!project.archived" class="image-selection">
+      <div v-if="!(project.archived || !managesProject(project))" class="image-selection">
         <NCheckbox
           :checked="selected.includes(item.id)"
           :disabled="locked"
@@ -400,7 +477,7 @@ onBeforeRouteUpdate(() => !busy.value)
           <small>{{ item.width }} × {{ item.height }}</small
           ><small>{{ stateLabels[item.annotation_state || 'unannotated'] }}</small
           ><NButton
-            v-if="!project.archived"
+            v-if="!(project.archived || !managesProject(project))"
             class="image-delete"
             quaternary
             size="small"
@@ -430,34 +507,17 @@ onBeforeRouteUpdate(() => !busy.value)
       }
     "
   />
-  <AppDialog v-if="preview" :title="preview.filename" wide @close="preview = null"
-    ><div class="preview-content">
-      <img :src="imageUrl(project.id, preview.id, 'original')" :alt="preview.filename" />
-      <p>
-        {{ preview.width }} × {{ preview.height }} 像素 ·
-        {{ (preview.size_bytes / 1024 / 1024).toFixed(2) }} MB
-      </p>
-      <p v-if="preview.source_video && preview.timestamp_seconds != null">
-        来源视频：{{ preview.source_video }} · {{ preview.timestamp_seconds.toFixed(3) }} 秒
-      </p>
-      <RouterLink
-        v-slot="{ href, navigate }"
-        custom
-        :to="{ path: `/projects/${project.id}/annotate`, query: { image: preview.id } }"
-        ><NButton tag="a" type="primary" :href="href" @click="navigate">{{
-          project.archived ? '查看标注' : '标注这张图片'
-        }}</NButton></RouterLink
-      >
-      <NButton
-        v-if="!project.archived"
-        class="preview-delete"
-        type="error"
-        secondary
-        @click="confirmRemove([preview])"
-        ><Trash2 :size="14" />删除图片</NButton
-      >
-    </div></AppDialog
-  >
+  <ImagePreviewDialog
+    v-if="preview"
+    :project="project"
+    :image="preview"
+    :position="(page - 1) * pageSize + previewIndex + 1"
+    :total="total"
+    :busy="loading"
+    @step="stepPreview"
+    @close="preview = null"
+    @remove="confirmRemove([preview])"
+  />
   <AppDialog
     v-if="removing"
     :title="removing.length > 1 ? '批量删除图片' : '删除图片'"
@@ -473,9 +533,11 @@ onBeforeRouteUpdate(() => !busy.value)
           }}
         </p>
         <p class="muted">
-          已有标注或被数据集版本等记录引用的图片将保留。已有标注需先清空目标并保存，无目标图片需重置为未标注；受版本引用的图片不能删除。批量操作会继续删除其余符合条件的图片。
+          图片及标注将一起移入回收站，可恢复。旧数据集和验证报告保持不变；正在执行的任务占用图片时会跳过。
         </p>
-        <p class="muted">删除只从项目列表移除，暂不释放存储空间，也不影响电脑上的源文件。</p>
+        <p class="muted">
+          移入回收站不会释放空间。可在图片回收站永久删除无历史引用的图片；电脑上的源文件不受影响。
+        </p>
         <ul v-if="removing.length > 1" class="image-removal-list">
           <li v-for="item in removing" :key="item.id">{{ item.filename }}</li>
         </ul>
@@ -508,7 +570,7 @@ onBeforeRouteUpdate(() => !busy.value)
     v-if="aiImages !== undefined"
     :project-id="project.id"
     :image-ids="aiImages"
-    :readonly="project.archived"
+    :readonly="project.archived || !managesProject(project)"
     @close="aiImages = undefined"
     @saved="aiSaved"
   />
@@ -574,11 +636,6 @@ onBeforeRouteUpdate(() => !busy.value)
   border: 1px solid var(--accent);
   background: var(--selection-fill);
 }
-.image-selection-help {
-  margin: -4px 0 14px;
-  color: var(--muted);
-  font-size: 12px;
-}
 .image-selection-bar {
   display: flex;
   align-items: center;
@@ -620,7 +677,7 @@ onBeforeRouteUpdate(() => !busy.value)
   margin: 4px 0;
   color: var(--subtle);
 }
-.preview-delete {
-  margin-left: 12px;
+.annotation-filter {
+  width: 132px;
 }
 </style>

@@ -144,6 +144,11 @@ test('video decoding, ingestion, queue and completed results have distinct progr
     running,
   ])
   const card = page.locator('.batch-card').filter({ hasText: '现场视频抽帧' })
+  const issuesOnly = page.getByRole('button', {name:/只看重复或失败/})
+  await issuesOnly.click()
+  await expect(page.locator('.batch-card')).toHaveCount(1)
+  await expect(page.locator('.batch-card')).toContainText('上一批现场图片')
+  await issuesOnly.click()
   await expect(page.locator('.batch-card').first()).toContainText('现场视频抽帧')
   await expect(card).toContainText('50%')
   await expect(card).toContainText('已抽取 20 张')

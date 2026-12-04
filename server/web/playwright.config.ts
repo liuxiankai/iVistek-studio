@@ -9,11 +9,15 @@ export default defineConfig({
   fullyParallel: true,
   use: {
     baseURL,
+    ...(process.env.IVISTEK_LIVE ? {
+      storageState: process.env.IVISTEK_TEST_STORAGE_STATE,
+      extraHTTPHeaders: { Origin: baseURL, 'X-Workspace': 'default' },
+    } : {}),
     viewport: { width: 1280, height: 900 },
     ...(process.env.IVISTEK_BROWSER ? { launchOptions: { executablePath: process.env.IVISTEK_BROWSER } } : {}),
   },
   webServer: {
-    command: `pnpm dev --port ${port}`,
+    command: `pnpm dev --port ${port}${process.env.IVISTEK_LIVE ? '' : ' --config tests/fixtures/vite.config.ts'}`,
     url: baseURL,
     reuseExistingServer: false,
   },

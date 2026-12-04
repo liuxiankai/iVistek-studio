@@ -1,3 +1,4 @@
+import type { TrainingTask } from '../training/api'
 import type { Category, DataImage, Page } from '../projects/api'
 
 export interface ValidationOptions {
@@ -5,6 +6,8 @@ export interface ValidationOptions {
   name: string
   model_id: string
   dataset_id: string
+  comparison_base_id?: string | null
+  threshold_source_id?: string | null
   split: 'val' | 'test'
   confidence: number
   match_iou: number
@@ -34,6 +37,11 @@ export interface ValidationRun {
   created_at: string
   options: ValidationOptions
   context: {
+    runtime?: Record<string, string>
+    limited_images?: number
+    evaluator?: string
+    model_sha256?: string
+    dataset_fingerprint?: string
     model_name: string
     dataset_name: string
     categories: EvaluationCategory[]
@@ -43,6 +51,7 @@ export interface ValidationRun {
   report: Metrics & { categories: (EvaluationCategory & Metrics)[] }
 }
 export interface ResultCard {
+  category_counts?: Pick<Metrics, 'tp' | 'fp' | 'fn'>
   image_id: string
   filename: string
   tp: number
@@ -85,9 +94,18 @@ export interface ComparisonCard {
   baseline: Pick<Metrics, 'tp' | 'fp' | 'fn'>
 }
 export interface Comparison {
+  experiments?: { candidate: TrainingTask | null; baseline: TrainingTask | null }
   candidate: ValidationRun
   baseline: ValidationRun
-  changes: { total: number; fewer: number; more: number; equal: number; limited: number }
+  changes: {
+    total: number
+    fewer: number
+    more: number
+    equal: number
+    tradeoff?: number
+    new_issues?: number
+    limited: number
+  }
   warnings: string[]
   images: Page<ComparisonCard>
 }
@@ -108,8 +126,23 @@ export interface ReviewImage extends DataImage {
     updated_at: string
   }
 }
+export const outcomeLabels = {
+  clear: '当前无误检漏检',
+  improved: '改善但仍有问题',
+  equal: '数量持平',
+  worse: '退步',
+  mixed: '有增有减',
+} as const
+export type ReviewOutcome = keyof typeof outcomeLabels
+export interface ReviewedComparison {
+  sources: { id: string; name: string }[]
+  counts: Record<ReviewOutcome, number>
+  excluded: number
+  images: Page<ComparisonCard & { outcome: ReviewOutcome }>
+}
 export interface ReviewPage extends Page<ReviewImage> {
-  counts: { total: number; pending: number; resolved: number }
+  new_issues_baseline_name?: string | null
+  counts: { total: number; pending: number; resolved: number; corrected: number; confirmed: number }
 }
 export const reviewLabels = { pending: '待复核', confirmed: '标注无误', corrected: '标注已修正' }
 export const percent = (value: number | null) =>

@@ -10,7 +10,6 @@ import {
   Tags,
   Upload,
   Download,
-  FolderOpen,
   Clock3,
   Trash2,
   Settings2,
@@ -19,11 +18,15 @@ import AppDialog from '../../components/AppDialog.vue'
 import { HttpError, message, request } from '../../lib/http'
 import { dateLabel, getProject, projectPath, type Project } from './api'
 import { rememberProject, forgetProject } from './navigation'
+import { projectPageTitle, projectSection } from './sections'
 import ProjectTabs from './ProjectTabs.vue'
+import WorkspacePage from '../accounts/WorkspacePage.vue'
+import { platformAdmin, managesProject } from '../accounts/session'
 import ProjectForm from './ProjectForm.vue'
 import ProjectTransferDialog from './ProjectTransferDialog.vue'
 import CategoriesPanel from './CategoriesPanel.vue'
 import ImagesPanel from './ImagesPanel.vue'
+import RecycleBin from './RecycleBin.vue'
 import ImportsPanel from './ImportsPanel.vue'
 import QualityPanel from '../annotations/QualityPanel.vue'
 import DatasetsPanel from '../datasets/DatasetsPanel.vue'
@@ -74,13 +77,16 @@ const project = ref<Project | null>(null),
   archiveDialog = ref(false),
   busy = ref(false),
   archiveError = ref('')
+const lead = computed(() => !!project.value && managesProject(project.value))
+const engineer = computed(() => lead.value || project.value?.access_role === 'engineer')
 const tab = computed(() => String(route.params.tab || 'images'))
+const section = computed(() => projectSection(tab.value))
 function openArchive() {
   archiveDialog.value = true
   archiveError.value = ''
 }
 function saved(value: Project) {
-  project.value = value
+  project.value = { ...value, access_role: project.value?.access_role }
   rememberProject(value)
   editing.value = false
 }
@@ -99,7 +105,13 @@ async function load(quiet = false) {
       error.value = ''
     }
   } catch (cause) {
-    if (String(route.params.projectId) === id) error.value = message(cause)
+    if (String(route.params.projectId) === id) {
+      error.value = message(cause)
+      if (cause instanceof HttpError && [403, 404].includes(cause.status)) {
+        project.value = null
+        forgetProject(id)
+      }
+    }
   } finally {
     if (String(route.params.projectId) === id) loading.value = false
   }
@@ -109,10 +121,12 @@ async function archive() {
   busy.value = true
   archiveError.value = ''
   try {
+    const role = project.value.access_role
     project.value = await request<Project>(`${projectPath(project.value.id)}/archive`, {
       method: 'PUT',
       body: JSON.stringify({ archived: !project.value.archived }),
     })
+    project.value.access_role = role
     notices.success(project.value.archived ? '项目已归档' : '项目已恢复')
     rememberProject(project.value)
     archiveDialog.value = false
@@ -137,143 +151,162 @@ watch(
   >
   <div v-if="loading" class="loading-state">正在加载项目…</div>
   <template v-else-if="project">
-    <header class="page-header project-header">
-      <div>
-        <div class="project-title">
-          <span class="project-avatar"><FolderOpen :size="22" /></span>
-          <h1>
-            {{ project.name }}
-            <span class="tag">{{ project.archived ? '已归档' : '目标检测' }}</span>
-          </h1>
-        </div>
-        <div class="project-metadata">
-          <span><Images :size="13" />{{ project.image_count.toLocaleString() }} 张图片</span>
-          <span><Tags :size="13" />{{ project.category_count }} 个类别</span>
-          <span><Clock3 :size="13" />更新于 {{ dateLabel(project.updated_at) }}</span>
-        </div>
-        <p v-if="project.description" class="project-description-line">{{ project.description }}</p>
-      </div>
-      <div class="project-header-actions">
-        <RouterLink v-slot="{ href, navigate }" custom :to="`/projects/${project.id}/settings`">
-          <NButton
-            tag="a"
-            size="small"
-            :href="href"
-            :type="tab === 'settings' ? 'primary' : 'default'"
-            secondary
-            @click="navigate"
-            ><Settings2 :size="14" />项目设置</NButton
-          >
-        </RouterLink>
-        <NButton size="small" @click="exporting = true"><Download :size="14" />导出项目</NButton>
-        <RouterLink
-          v-if="project.image_count"
-          v-slot="{ href, navigate }"
-          custom
-          :to="`/projects/${project.id}/annotate`"
-          ><NButton tag="a" type="primary" size="small" :href="href" @click="navigate"
-            ><Pencil :size="14" />{{ project.archived ? '查看标注' : '开始标注' }}</NButton
-          ></RouterLink
-        >
-        <RouterLink
-          v-if="!project.archived && tab !== 'imports'"
-          v-slot="{ href, navigate }"
-          custom
-          :to="`/projects/${project.id}/imports`"
-        >
-          <NButton tag="a" size="small" :href="href" @click="navigate"
-            ><template #icon><Upload :size="14" /></template>导入数据</NButton
-          >
-        </RouterLink>
-      </div>
-    </header>
-    <NAlert v-if="project.archived" type="info" class="feedback" :show-icon="false">
-      此项目已归档，图片和类别仍可查看。需要继续编辑时，可在项目设置中恢复。
-    </NAlert>
     <div class="project-workspace">
-      <ProjectTabs :project-id="project.id" :tab="tab" />
-      <div class="project-content">
-        <ImagesPanel
-          v-if="tab === 'images'"
-          :key="`${project.id}-images`"
-          :project="project"
-          @changed="load(true)"
-        />
-        <CategoriesPanel
-          v-else-if="tab === 'categories'"
-          :key="`${project.id}-categories`"
-          :project="project"
-          @changed="load(true)"
-        />
-        <ImportsPanel
-          v-else-if="tab === 'imports'"
-          :key="`${project.id}-imports`"
-          :project="project"
-          @changed="load(true)"
-        />
-        <QualityPanel
-          v-else-if="tab === 'quality'"
-          :key="`${project.id}-quality`"
-          :project-id="project.id"
-        />
-        <DatasetsPanel
-          v-else-if="tab === 'datasets'"
-          :key="`${project.id}-datasets`"
-          :project="project"
-          @changed="load(true)"
-        />
-        <TrainingPanel
-          v-else-if="tab === 'training'"
-          :key="`${project.id}-training`"
-          :project="project"
-        />
-        <ValidationPanel
-          v-else-if="tab === 'validation'"
-          :key="`${project.id}-validation`"
-          :project="project"
-        />
-        <AIJobsPage
-          v-else-if="tab === 'ai-tasks'"
-          :key="`${project.id}-ai`"
-          :project="project"
-          @saved="load(true)"
-        />
-        <div v-else class="settings-panels">
-          <section class="settings-card">
-            <div>
-              <h2>项目信息</h2>
-              <p>调整项目名称与说明。项目任务类型创建后保持固定。</p>
-            </div>
-            <NButton :disabled="project.archived" @click="editing = true">
-              <Pencil :size="15" />编辑项目
-            </NButton>
-          </section>
-          <section class="settings-card">
-            <div>
-              <h2>{{ project.archived ? '恢复项目' : '归档项目' }}</h2>
-              <p>
-                {{
-                  project.archived
-                    ? '恢复后可以继续导入图片和维护类别。'
-                    : '暂时结束的项目可以归档，保留全部数据并停止编辑。'
-                }}
-              </p>
-            </div>
-            <NButton @click="openArchive">
-              <component :is="project.archived ? RotateCcw : Archive" :size="15" />{{
-                project.archived ? '恢复项目' : '归档项目'
-              }}
-            </NButton>
-          </section>
-          <section class="settings-card">
-            <div>
-              <h2>删除项目</h2>
-              <p>永久删除项目的图片、标注、数据集、模型和任务记录，无法恢复。</p>
-            </div>
-            <NButton type="error" secondary @click="openDelete"
-              ><Trash2 :size="15" />删除项目</NButton
+      <ProjectTabs :project="project" :tab="tab">
+        <div v-if="lead" class="project-utilities">
+          <RouterLink v-slot="{ href, navigate }" custom :to="`/projects/${project.id}/settings`">
+            <NButton
+              tag="a"
+              size="small"
+              :href="href"
+              :type="tab === 'settings' ? 'primary' : 'default'"
+              secondary
+              @click="navigate"
+              ><Settings2 :size="14" />项目设置</NButton
             >
-          </section>
+          </RouterLink>
+          <NButton size="small" @click="exporting = true"><Download :size="14" />导出项目</NButton>
+        </div>
+      </ProjectTabs>
+      <div class="project-content">
+        <NAlert v-if="project.archived" type="info" class="feedback" :show-icon="false">
+          此项目已归档，可在项目设置中恢复编辑。
+        </NAlert>
+        <header class="project-page-toolbar">
+          <nav
+            v-if="section?.pages.length"
+            class="project-subnav"
+            :aria-label="`${section.name}导航`"
+          >
+            <RouterLink
+              v-for="page in section.pages"
+              :key="page.tab"
+              :to="`/projects/${project.id}/${page.tab}`"
+              :class="{ active: tab === page.tab }"
+              :aria-current="tab === page.tab ? 'page' : undefined"
+              >{{ page.name }}</RouterLink
+            >
+          </nav>
+          <h2 v-else-if="tab === 'settings'">{{ projectPageTitle(tab) }}</h2>
+          <div v-if="section?.id === 'data'" class="project-header-actions">
+            <RouterLink
+              v-if="project.image_count"
+              v-slot="{ href, navigate }"
+              custom
+              :to="`/projects/${project.id}/annotate`"
+              ><NButton
+                tag="a"
+                :type="tab === 'images' || tab === 'quality' ? 'primary' : 'default'"
+                size="small"
+                :href="href"
+                @click="navigate"
+                ><Pencil :size="14" />{{
+                  project.archived || project.access_role === 'viewer' ? '查看标注' : '开始标注'
+                }}</NButton
+              ></RouterLink
+            >
+            <RouterLink
+              v-if="engineer && !project.archived && tab !== 'imports'"
+              v-slot="{ href, navigate }"
+              custom
+              :to="`/projects/${project.id}/imports`"
+            >
+              <NButton tag="a" size="small" :href="href" @click="navigate"
+                ><template #icon><Upload :size="14" /></template>导入数据</NButton
+              >
+            </RouterLink>
+          </div>
+        </header>
+        <div :key="tab" class="page-enter">
+          <RecycleBin v-if="tab === 'recycle-bin'" :project="project" @changed="load(true)" />
+          <ImagesPanel
+            v-else-if="tab === 'images'"
+            :key="`${project.id}-images`"
+            :project="project"
+            @changed="load(true)"
+          />
+          <CategoriesPanel
+            v-else-if="tab === 'categories'"
+            :key="`${project.id}-categories`"
+            :project="project"
+            @changed="load(true)"
+          />
+          <ImportsPanel
+            v-else-if="tab === 'imports'"
+            :key="`${project.id}-imports`"
+            :project="project"
+            @changed="load(true)"
+          />
+          <QualityPanel
+            v-else-if="tab === 'quality'"
+            :key="`${project.id}-quality`"
+            :project-id="project.id"
+          />
+          <DatasetsPanel
+            v-else-if="tab === 'datasets'"
+            :key="`${project.id}-datasets`"
+            :project="project"
+            @changed="load(true)"
+          />
+          <TrainingPanel
+            v-else-if="tab === 'training'"
+            :key="`${project.id}-training`"
+            :project="project"
+          />
+          <ValidationPanel
+            v-else-if="tab === 'validation'"
+            :key="`${project.id}-validation`"
+            :project="project"
+          />
+          <AIJobsPage
+            v-else-if="tab === 'ai-tasks' && platformAdmin"
+            :key="`${project.id}-ai`"
+            :project="project"
+            @saved="load(true)"
+          />
+          <div v-else-if="tab === 'settings' && lead" class="settings-panels">
+            <WorkspacePage :project="project.id" />
+            <section class="settings-card">
+              <div>
+                <h2>项目信息</h2>
+                <p v-if="project.description">{{ project.description }}</p>
+                <div class="settings-project-meta">
+                  <span><Images :size="14" />{{ project.image_count }} 张图片</span
+                  ><span><Tags :size="14" />{{ project.category_count }} 个类别</span
+                  ><span><Clock3 :size="14" />更新于 {{ dateLabel(project.updated_at) }}</span>
+                </div>
+              </div>
+              <NButton :disabled="project.archived" @click="editing = true">
+                <Pencil :size="15" />编辑项目
+              </NButton>
+            </section>
+            <section class="settings-card">
+              <div>
+                <h2>{{ project.archived ? '恢复项目' : '归档项目' }}</h2>
+                <p>
+                  {{
+                    project.archived
+                      ? '恢复后可以继续导入图片和维护类别。'
+                      : '暂时结束的项目可以归档，保留全部数据并停止编辑。'
+                  }}
+                </p>
+              </div>
+              <NButton @click="openArchive">
+                <component :is="project.archived ? RotateCcw : Archive" :size="15" />{{
+                  project.archived ? '恢复项目' : '归档项目'
+                }}
+              </NButton>
+            </section>
+            <section class="settings-card">
+              <div>
+                <h2>删除项目</h2>
+                <p>永久删除项目的图片、标注、数据集、模型和任务记录，无法恢复。</p>
+              </div>
+              <NButton type="error" secondary @click="openDelete"
+                ><Trash2 :size="15" />删除项目</NButton
+              >
+            </section>
+          </div>
         </div>
       </div>
     </div>

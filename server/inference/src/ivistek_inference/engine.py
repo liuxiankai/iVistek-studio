@@ -34,6 +34,7 @@ def worker(pipe: Pipe) -> None:
     key = None
     try:
         import torch
+        import ultralytics
         from ultralytics import YOLO
         from ultralytics.engine.results import Results
 
@@ -74,6 +75,7 @@ def worker(pipe: Pipe) -> None:
                         device=device,
                         iou=0.7,
                         max_det=1000,
+                        half=False,
                         verbose=False,
                         save=False,
                     ),
@@ -85,6 +87,22 @@ def worker(pipe: Pipe) -> None:
                     model_ms=result.speed.get("inference", 0.0),
                 )
                 output.names.extend(str(result.names[i]) for i in range(len(result.names)))
+                assert model.predictor is not None
+                actual_device = model.predictor.device
+                output.runtime.update(
+                    {
+                        "ultralytics": str(ultralytics.__version__),
+                        "torch": str(torch.__version__),
+                        "cuda": str(torch.version.cuda or "none"),
+                        "device": str(actual_device),
+                        "device_name": str(torch.cuda.get_device_name(actual_device))
+                        if actual_device.type == "cuda"
+                        else "CPU",
+                        "precision": "fp16" if model.predictor.model.fp16 else "fp32",
+                        "preprocessing": "exif-bgr-square114-v1",
+                        "postprocessing": "single-class-aware-iou0.7-max1000-v1",
+                    }
+                )
                 assert result.boxes is not None
                 boxes = result.boxes.cpu()
                 for coords, confidence, index in zip(

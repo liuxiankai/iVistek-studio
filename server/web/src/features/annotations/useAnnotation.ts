@@ -1,5 +1,6 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { HttpError, message, request } from '../../lib/http'
+import { platformAdmin, session } from '../accounts/session'
 import {
   annotationPath,
   cloneDraft,
@@ -31,7 +32,8 @@ export function useAnnotation(projectId: string, onSaved: () => void) {
   let flight: Promise<boolean> | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
-  const key = () => `ivistek:annotation:${projectId}:${imageId.value}`
+  const key = () =>
+    `ivistek:annotation:${session.value.user_id}:${session.value.workspace}:${projectId}:${imageId.value}`
   const payload = (input: Draft) => JSON.stringify(cloneDraft(input))
   function persist() {
     if (!imageId.value) return
@@ -95,7 +97,15 @@ export function useAnnotation(projectId: string, onSaved: () => void) {
       revision.value = doc.revision
       baseline.value = payload(doc)
       try {
-        const raw = localStorage.getItem(key())
+        let raw = localStorage.getItem(key())
+        if (!raw && platformAdmin.value) {
+          const legacy = `ivistek:annotation:${projectId}:${id}`
+          raw = localStorage.getItem(legacy)
+          if (raw) {
+            localStorage.setItem(key(), raw)
+            localStorage.removeItem(legacy)
+          }
+        }
         if (raw) {
           const saved = JSON.parse(raw) as {
             revision: number

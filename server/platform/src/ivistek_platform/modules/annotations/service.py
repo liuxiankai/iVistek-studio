@@ -8,6 +8,7 @@ from uuid import UUID, uuid5
 from pydantic import Field, model_validator
 
 from ...infrastructure.database import Database
+from ..accounts.service import Actor, event
 from ..projects.models import BusinessError, Input, now
 from ..projects.repository import require_project
 
@@ -30,6 +31,11 @@ class Box(Input):
         if self.x + self.width > 1.000000001 or self.y + self.height > 1.000000001:
             raise ValueError("标注框不能越界")
         return self
+
+
+def box_contents(boxes: list[Box]) -> list[tuple[str, str, float, float, float, float]]:
+    """Compare training labels independently of editor IDs and draw order."""
+    return sorted((b.kind, b.category_id.hex, b.x, b.y, b.width, b.height) for b in boxes)
 
 
 class AnnotationInput(Input):
@@ -103,9 +109,11 @@ class Annotations:
             self.require_image(connection, project_id, image_id)
             return self.document(connection, image_id)
 
-    def save(self, project_id: str, image_id: str, values: AnnotationInput) -> dict[str, object]:
+    def save(
+        self, project_id: str, image_id: str, values: AnnotationInput, actor: Actor | None = None
+    ) -> dict[str, object]:
         with self.db.connect(write=True) as connection:
-            return self.save_in_connection(connection, project_id, image_id, values)
+            return self.save_in_connection(connection, project_id, image_id, values, actor=actor)
 
     def save_in_connection(
         self,
@@ -113,6 +121,8 @@ class Annotations:
         project_id: str,
         image_id: str,
         values: AnnotationInput,
+        *,
+        actor: Actor | None = None,
     ) -> dict[str, object]:
         """Allow audited consumers to save annotations and their receipt atomically."""
         # Hash the original request so pre-upgrade retries retain their mutation identity.
@@ -181,6 +191,13 @@ class Annotations:
                 "INSERT INTO image_references VALUES (?,'annotation',?)", (image_id, image_id)
             )
         connection.execute("UPDATE projects SET updated_at=? WHERE id=?", (timestamp, project_id))
+        if actor:
+            event(
+                connection,
+                actor,
+                f"保存标注（修订 {values.revision + 1}）",
+                project_id + "/" + image_id,
+            )
         return self.document(connection, image_id)
 
     def quality(self, project_id: str) -> dict[str, object]:

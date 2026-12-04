@@ -105,28 +105,32 @@ def test_migration_preserves_chinese_labels_and_annotation_ids_with_collision(
         old.setattr(database_module, "MIGRATIONS", database_module.MIGRATIONS[:3])
         db.migrate()
     projects = Projects(db)
-    project = projects.create(ProjectInput(name="迁移项目"))
+    project_id = uuid4().hex
     category_id = uuid4().hex
     reserved = f"class_{category_id}"
     with db.connect(write=True) as connection:
         connection.execute(
-            "INSERT INTO categories VALUES (?,?,?,?,?,?)",
-            (category_id, project.id, "密封圈", "密封圈", "#3468db", now()),
+            "INSERT INTO projects VALUES(?,'迁移项目','迁移项目','','detect',0,?,?)",
+            (project_id, now(), now()),
         )
         connection.execute(
             "INSERT INTO categories VALUES (?,?,?,?,?,?)",
-            (uuid4().hex, project.id, reserved, reserved, "#112233", now()),
+            (category_id, project_id, "密封圈", "密封圈", "#3468db", now()),
+        )
+        connection.execute(
+            "INSERT INTO categories VALUES (?,?,?,?,?,?)",
+            (uuid4().hex, project_id, reserved, reserved, "#112233", now()),
         )
     files = ImageFiles(tmp_path / "images")
     files.prepare()
     data = DataService(db, files)
-    batch = data.create_batch(project.id, "迁移图片")
-    image = add_file(data, project.id, batch["id"], png())
-    data.submit(project.id, batch["id"])
+    batch = data.create_batch(project_id, "迁移图片")
+    image = add_file(data, project_id, batch["id"], png())
+    data.submit(project_id, batch["id"])
     drain(data)
     annotations = Annotations(db)
     annotations.save(
-        project.id,
+        project_id,
         image,
         AnnotationInput(
             revision=0,
@@ -136,11 +140,11 @@ def test_migration_preserves_chinese_labels_and_annotation_ids_with_collision(
         ),
     )
     db.migrate()
-    result = next(item for item in projects.categories(project.id) if item.id == category_id)
+    result = next(item for item in projects.categories(project_id) if item.id == category_id)
     assert result.name == reserved + "_1"
     assert result.description == "密封圈"
-    assert annotations.get(project.id, image)["objects"][0]["category_id"] == category_id
+    assert annotations.get(project_id, image)["objects"][0]["category_id"] == category_id
     db.migrate()
     assert (
-        next(item for item in projects.categories(project.id) if item.id == category_id) == result
+        next(item for item in projects.categories(project_id) if item.id == category_id) == result
     )

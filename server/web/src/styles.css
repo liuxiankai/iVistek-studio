@@ -86,6 +86,7 @@ a:focus-visible {
   border-right: 1px solid var(--border);
   padding: 0 12px;
   overflow-y: auto;
+  overflow-x: clip;
   scrollbar-width: thin;
 }
 .brand {
@@ -243,16 +244,17 @@ main {
   gap: 16px;
   margin: 0 0 20px;
 }
-.project-list-toolbar {
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+.page-header.project-directory-heading {
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 12px;
 }
-.project-list-filter {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+.project-list-toolbar {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.project-list-toolbar .project-header-actions {
+  margin-left: auto;
 }
 .project-list-total {
   color: var(--muted);
@@ -357,194 +359,288 @@ main {
 }
 
 /* Projects and image browser. */
-.project-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 18px;
-}
-.project-card {
-  padding: 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+/* Project directory and project-specific workspace */
+.project-area:not(.is-annotating) {
+  grid-template-columns: 188px minmax(0, 1fr);
   background: var(--surface);
-  box-shadow: var(--shadow-panel);
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
 }
-.project-card:hover {
-  border-color: var(--accent-border);
-  box-shadow: var(--shadow-raised);
+.project-area.in-project {
+  grid-template-columns: 58px minmax(0, 1fr);
 }
-.card-top {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  margin-bottom: 18px;
+.project-area:not(.is-annotating) .sidebar {
+  padding: 0 10px;
 }
-.card-top .tag {
-  margin-left: auto;
-  flex-shrink: 0;
+.project-area:not(.is-annotating) .sidebar .navigation-label {
+  margin: 20px 10px 6px;
 }
-.project-symbol {
-  display: inline-flex;
-  color: var(--accent);
-  border: 1px solid var(--border);
-  background: var(--accent-soft);
-  padding: 11px;
-  border-radius: 11px;
+.project-area:not(.is-annotating) .sidebar .brand {
+  height: 66px;
 }
-.project-card h2 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 15px;
+.project-area:not(.is-annotating) .recent-projects a {
+  border-radius: 4px;
 }
-.project-description {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  height: 40px;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--muted);
-  margin: 11px 0 18px;
-}
-.project-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-  padding: 14px 0;
-  border-top: 1px solid var(--border);
-}
-.project-counts > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.project-counts strong {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.project-card footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-top: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  color: var(--subtle);
-  font-size: 11px;
-}
-.card-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-secondary);
-}
-.project-card:hover .card-open {
-  color: var(--accent);
-}
-.project-header {
-  align-items: flex-start;
-  margin-bottom: 20px;
-  padding: 22px 24px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-panel);
-}
-.project-title {
+.studio-nav-link {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
-.project-avatar {
-  display: inline-flex;
-  align-items: center;
+.studio-nav-link:hover {
+  background: var(--surface-hover);
+}
+.studio-nav-link.active,
+.sidebar .recent-projects a.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.in-project .brand {
+  padding: 0;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--muted);
-  background: var(--surface-soft);
 }
-.project-header h1 {
-  margin: 0;
-  font-size: 21px;
+.in-project .brand-icon {
+  display: block;
 }
-.project-header .tag {
-  margin-left: 8px;
-  letter-spacing: 0;
+.in-project .brand-logo,
+.in-project .navigation-label,
+.in-project .sidebar-footer,
+.in-project .studio-nav-link span,
+.in-project .recent-projects span,
+.in-project .recent-projects small {
+  display: none;
 }
-.project-metadata {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 11px;
+.in-project .sidebar nav + nav,
+.in-project .sidebar nav:not(:first-of-type) {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 8px;
 }
-.project-metadata span {
-  display: inline-flex;
+.in-project .studio-nav-link,
+.in-project .recent-projects a {
+  justify-content: center;
+  min-height: 38px;
+}
+.project-area:not(.in-project):not(.is-annotating) main {
+  max-width: 1560px;
+  padding: 32px clamp(24px, 4vw, 76px);
+}
+.project-area:not(.is-annotating) .page-header {
+  margin-bottom: 20px;
+}
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+.project-card {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
   align-items: center;
-  gap: 5px;
-}
-.project-header .project-description-line {
-  max-width: 900px;
-  margin-top: 9px;
-  font-size: 12px;
-}
-.project-workspace {
-  min-width: 0;
-  padding: 20px;
+  gap: 15px;
+  padding: 15px;
+  color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-panel);
+  border-radius: 7px;
 }
-.project-tabs {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 3px;
-  margin: 0;
+.project-card:hover,
+.project-card:focus-visible {
+  background: var(--surface-soft);
+  border-color: var(--accent-border);
 }
-.project-tabs a {
+.project-card .project-cover {
+  width: 90px;
+  height: 90px;
+}
+.project-card-body {
+  min-width: 0;
+}
+.project-task {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 12px;
-  border-radius: 20px;
+  gap: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  border-radius: 3px;
+}
+.project-card h2 {
+  margin: 4px 0 1px;
+  font-size: 16px;
   white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.project-card time {
+  font-size: 11px;
   color: var(--muted);
+}
+.project-card p {
   font-size: 12px;
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+}
+.project-card p span {
+  margin: 0 6px;
+}
+.in-project main {
+  padding: 0;
+}
+.project-workspace {
+  min-height: calc(100dvh - 56px);
+  display: grid;
+  grid-template-columns: 178px minmax(0, 1fr);
+}
+.project-navigation {
+  padding: 20px 12px;
+  background: var(--surface-soft);
+  border-right: 1px solid var(--border);
+}
+.project-identity {
+  padding: 0 2px 16px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.project-identity .project-cover {
+  width: 100%;
+  height: 84px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  margin-bottom: 10px;
+}
+.project-identity > span:not(.project-cover) {
+  font-size: 11px;
+  color: var(--muted);
+}
+.project-identity h1 {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+.project-tabs,
+.project-utilities {
+  display: grid;
+  gap: 4px;
+}
+.project-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 .project-tabs a:hover {
-  color: var(--text);
-  background: var(--surface-soft);
+  background: var(--surface-hover);
 }
 .project-tabs a.active {
-  color: var(--accent);
   background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
 }
-.project-workspace > .project-navigation {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
+.project-utilities {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.project-utilities .n-button {
+  justify-content: flex-start;
 }
 .project-content {
   min-width: 0;
+  padding: 22px clamp(18px, 2vw, 36px) 32px;
+}
+.project-page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.project-page-toolbar:not(:has(> *)) {
+  display: none;
+}
+.project-subnav {
+  display: flex;
+  gap: 16px;
+}
+.project-subnav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  position: relative;
+  font-size: 13px;
+  color: var(--muted);
+}
+.project-subnav a.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+.project-subnav a::after {
+  transform: scaleX(0);
+  content: '';
+  height: 2px;
+  background: var(--accent);
+  position: absolute;
+  bottom: -11px;
+  left: 0;
+  right: 0;
+}
+.project-subnav a.active::after {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .layout,
+  .annotation-columns {
+    transition: grid-template-columns 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .page-enter {
+    animation: page-appear 170ms ease-out;
+  }
+  .sidebar,
+  .project-navigation,
+  .studio-nav-link,
+  .recent-projects a,
+  .project-tabs a,
+  .project-subnav a {
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out,
+      border-color 150ms ease-out;
+  }
+  .project-subnav a::after {
+    transition: transform 160ms ease-out;
+  }
+}
+@keyframes page-appear {
+  from {
+    opacity: 0.65;
+    translate: 0 var(--page-enter-distance, 4px);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.settings-project-meta,
+.settings-project-meta span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.settings-project-meta {
+  margin-top: 8px;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .image-toolbar {
   display: flex;
@@ -609,7 +705,7 @@ main {
   display: flex;
   width: 100%;
   padding: 0;
-  aspect-ratio: 1;
+  aspect-ratio: 16 / 9;
   background: var(--surface-variant);
   position: relative;
   border: 0;
@@ -1083,22 +1179,6 @@ main {
   padding: 16px 24px;
   background: var(--surface-soft);
 }
-.preview-content {
-  padding: 18px;
-  text-align: center;
-  background: var(--surface-soft);
-}
-.preview-content img {
-  max-width: 100%;
-  max-height: 65dvh;
-  object-fit: contain;
-  image-orientation: from-image;
-}
-.preview-content p {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 /* Connectivity uses the same panels and status palette. */
 .section-heading {
   display: flex;
@@ -1280,6 +1360,7 @@ main {
   flex-shrink: 0;
 }
 main.is-annotation {
+  --page-enter-distance: 0px;
   max-width: none;
   padding: 14px 16px 16px;
   background: var(--canvas);
@@ -1409,6 +1490,21 @@ main.is-annotation {
 }
 .annotation-files {
   overflow: hidden;
+}
+.annotation-columns.files-collapsed {
+  grid-template-columns: 40px minmax(0, 1fr) 280px;
+}
+.annotation-files .annotation-count {
+  margin-left: auto;
+}
+.files-collapsed .annotation-files {
+  align-items: center;
+  padding: 8px 0;
+}
+.files-collapsed .annotation-files > :not(.annotation-side-title),
+.files-collapsed .annotation-files h2,
+.files-collapsed .annotation-count {
+  display: none;
 }
 .annotation-inspector {
   padding: 0;

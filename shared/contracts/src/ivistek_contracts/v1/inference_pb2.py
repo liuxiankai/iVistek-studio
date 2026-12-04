@@ -24,13 +24,15 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aivistek/v1/inference.proto\x12\nivistek.v1\"\x10\n\x0eInferenceEmpty\"K\n\rInferenceInfo\x12\x11\n\tinstalled\x18\x01 \x01(\x08\x12\x16\n\x0e\x65ngine_version\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\x1a\n\x08ModelKey\x12\x0e\n\x06sha256\x18\x01 \x01(\t\"\x1f\n\rModelPresence\x12\x0e\n\x06\x65xists\x18\x01 \x01(\x08\"8\n\nModelChunk\x12\x0e\n\x06sha256\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\"\x8b\x01\n\x0bPredictSpec\x12\x14\n\x0cmodel_sha256\x18\x01 \x01(\t\x12\x14\n\x0cimage_sha256\x18\x02 \x01(\t\x12\x18\n\x10image_size_bytes\x18\x03 \x01(\x04\x12\x12\n\nconfidence\x18\x04 \x01(\x01\x12\x12\n\nimage_size\x18\x05 \x01(\r\x12\x0e\n\x06\x64\x65vice\x18\x06 \x01(\t\"R\n\x0cPredictChunk\x12\'\n\x04spec\x18\x01 \x01(\x0b\x32\x17.ivistek.v1.PredictSpecH\x00\x12\x0e\n\x04\x64\x61ta\x18\x02 \x01(\x0cH\x00\x42\t\n\x07payload\"i\n\tDetection\x12\x13\n\x0b\x63lass_index\x18\x01 \x01(\r\x12\x12\n\nconfidence\x18\x02 \x01(\x01\x12\t\n\x01x\x18\x03 \x01(\x01\x12\t\n\x01y\x18\x04 \x01(\x01\x12\r\n\x05width\x18\x05 \x01(\x01\x12\x0e\n\x06height\x18\x06 \x01(\x01\"\xb5\x01\n\nPrediction\x12\r\n\x05names\x18\x01 \x03(\t\x12)\n\ndetections\x18\x02 \x03(\x0b\x32\x15.ivistek.v1.Detection\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12\x12\n\nelapsed_ms\x18\x05 \x01(\x01\x12\x15\n\rlimit_reached\x18\x06 \x01(\x08\x12\x10\n\x08model_ms\x18\x07 \x01(\x01\x12\x11\n\tdecode_ms\x18\x08 \x01(\x01\x32\x85\x02\n\tInference\x12=\n\x04Info\x12\x1a.ivistek.v1.InferenceEmpty\x1a\x19.ivistek.v1.InferenceInfo\x12;\n\x08HasModel\x12\x14.ivistek.v1.ModelKey\x1a\x19.ivistek.v1.ModelPresence\x12=\n\x0bUploadModel\x12\x16.ivistek.v1.ModelChunk\x1a\x14.ivistek.v1.ModelKey(\x01\x12=\n\x07Predict\x12\x18.ivistek.v1.PredictChunk\x1a\x16.ivistek.v1.Prediction(\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aivistek/v1/inference.proto\x12\nivistek.v1\"\x10\n\x0eInferenceEmpty\"K\n\rInferenceInfo\x12\x11\n\tinstalled\x18\x01 \x01(\x08\x12\x16\n\x0e\x65ngine_version\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\x1a\n\x08ModelKey\x12\x0e\n\x06sha256\x18\x01 \x01(\t\"\x1f\n\rModelPresence\x12\x0e\n\x06\x65xists\x18\x01 \x01(\x08\"8\n\nModelChunk\x12\x0e\n\x06sha256\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\"\x8b\x01\n\x0bPredictSpec\x12\x14\n\x0cmodel_sha256\x18\x01 \x01(\t\x12\x14\n\x0cimage_sha256\x18\x02 \x01(\t\x12\x18\n\x10image_size_bytes\x18\x03 \x01(\x04\x12\x12\n\nconfidence\x18\x04 \x01(\x01\x12\x12\n\nimage_size\x18\x05 \x01(\r\x12\x0e\n\x06\x64\x65vice\x18\x06 \x01(\t\"R\n\x0cPredictChunk\x12\'\n\x04spec\x18\x01 \x01(\x0b\x32\x17.ivistek.v1.PredictSpecH\x00\x12\x0e\n\x04\x64\x61ta\x18\x02 \x01(\x0cH\x00\x42\t\n\x07payload\"i\n\tDetection\x12\x13\n\x0b\x63lass_index\x18\x01 \x01(\r\x12\x12\n\nconfidence\x18\x02 \x01(\x01\x12\t\n\x01x\x18\x03 \x01(\x01\x12\t\n\x01y\x18\x04 \x01(\x01\x12\r\n\x05width\x18\x05 \x01(\x01\x12\x0e\n\x06height\x18\x06 \x01(\x01\"\x9b\x02\n\nPrediction\x12\r\n\x05names\x18\x01 \x03(\t\x12)\n\ndetections\x18\x02 \x03(\x0b\x32\x15.ivistek.v1.Detection\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12\x12\n\nelapsed_ms\x18\x05 \x01(\x01\x12\x15\n\rlimit_reached\x18\x06 \x01(\x08\x12\x10\n\x08model_ms\x18\x07 \x01(\x01\x12\x11\n\tdecode_ms\x18\x08 \x01(\x01\x12\x34\n\x07runtime\x18\t \x03(\x0b\x32#.ivistek.v1.Prediction.RuntimeEntry\x1a.\n\x0cRuntimeEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\x32\x85\x02\n\tInference\x12=\n\x04Info\x12\x1a.ivistek.v1.InferenceEmpty\x1a\x19.ivistek.v1.InferenceInfo\x12;\n\x08HasModel\x12\x14.ivistek.v1.ModelKey\x1a\x19.ivistek.v1.ModelPresence\x12=\n\x0bUploadModel\x12\x16.ivistek.v1.ModelChunk\x1a\x14.ivistek.v1.ModelKey(\x01\x12=\n\x07Predict\x12\x18.ivistek.v1.PredictChunk\x1a\x16.ivistek.v1.Prediction(\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ivistek_contracts.v1.inference_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
+  _globals['_PREDICTION_RUNTIMEENTRY']._loaded_options = None
+  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_options = b'8\001'
   _globals['_INFERENCEEMPTY']._serialized_start=42
   _globals['_INFERENCEEMPTY']._serialized_end=58
   _globals['_INFERENCEINFO']._serialized_start=60
@@ -48,7 +50,9 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_DETECTION']._serialized_start=482
   _globals['_DETECTION']._serialized_end=587
   _globals['_PREDICTION']._serialized_start=590
-  _globals['_PREDICTION']._serialized_end=771
-  _globals['_INFERENCE']._serialized_start=774
-  _globals['_INFERENCE']._serialized_end=1035
+  _globals['_PREDICTION']._serialized_end=873
+  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_start=827
+  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_end=873
+  _globals['_INFERENCE']._serialized_start=876
+  _globals['_INFERENCE']._serialized_end=1137
 # @@protoc_insertion_point(module_scope)

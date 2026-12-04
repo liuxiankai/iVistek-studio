@@ -1,6 +1,7 @@
 import { request } from '../../lib/http'
 
 export interface Project {
+  access_role?: import('../accounts/session').ProjectRole | null
   id: string
   name: string
   description: string
@@ -8,6 +9,7 @@ export interface Project {
   archived: boolean
   created_at: string
   updated_at: string
+  cover_image_id?: string | null
   image_count: number
   category_count: number
 }

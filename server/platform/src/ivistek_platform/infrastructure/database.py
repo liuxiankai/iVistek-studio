@@ -237,6 +237,61 @@ MIGRATIONS = (
             "DROP TABLE assistant_requests",
         ),
     ),
+    (
+        27,
+        (
+            "CREATE TABLE image_purges (image_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, filename TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', released_bytes INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)",
+        ),
+    ),
+    (
+        28,
+        (
+            "CREATE TABLE dataset_deletions (version_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, fingerprint TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE INDEX dataset_images_image ON dataset_images(image_id)",
+            "CREATE INDEX training_tasks_dataset ON training_tasks(dataset_id)",
+            "CREATE INDEX validation_runs_dataset ON validation_runs(dataset_id)",
+        ),
+    ),
+    (
+        29,
+        (
+            "ALTER TABLE training_tasks ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}'",
+            "CREATE TABLE validation_baselines (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, run_id TEXT NOT NULL REFERENCES validation_runs(id), updated_at TEXT NOT NULL)",
+        ),
+    ),
+    (
+        30,
+        (
+            "CREATE INDEX validation_threshold_source ON validation_runs(project_id,json_extract(options_json,'$.threshold_source_id'))",
+        ),
+    ),
+    (
+        31,
+        (
+            "ALTER TABLE dataset_versions ADD COLUMN source_validation_id TEXT REFERENCES validation_runs(id) ON DELETE SET NULL",
+        ),
+    ),
+    (
+        32,
+        (
+            "CREATE TABLE workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL)",
+            "INSERT INTO workspaces VALUES('default','默认工作空间')",
+            "CREATE TABLE workspace_projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL, description TEXT NOT NULL, task TEXT NOT NULL CHECK(task='detect'), archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, workspace_id TEXT NOT NULL DEFAULT 'default' REFERENCES workspaces(id), UNIQUE(workspace_id,name_key))",
+            "INSERT INTO workspace_projects SELECT projects.*,'default' FROM projects",
+            "DROP TABLE projects",
+            "ALTER TABLE workspace_projects RENAME TO projects",
+            "CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL)",
+            "ALTER TABLE training_tasks ADD COLUMN requested_by TEXT REFERENCES users(id)",
+            "ALTER TABLE project_transfers ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default'",
+            "CREATE TABLE workspace_members(workspace_id TEXT NOT NULL REFERENCES workspaces(id), user_id TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL CHECK(role IN ('owner','admin','member')), PRIMARY KEY(workspace_id,user_id))",
+            "CREATE UNIQUE INDEX workspace_owner ON workspace_members(workspace_id) WHERE role='owner'",
+            "CREATE TABLE project_members(project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id),role TEXT NOT NULL CHECK(role IN ('lead','engineer','annotator','viewer')),PRIMARY KEY(project_id,user_id))",
+            "CREATE TABLE web_sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),workspace_id TEXT REFERENCES workspaces(id),expires INTEGER NOT NULL)",
+            "CREATE TABLE invitations(token TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),email TEXT NOT NULL,project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,project_role TEXT NOT NULL,issuer TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL)",
+            "CREATE TABLE access_events(id INTEGER PRIMARY KEY,workspace_id TEXT NOT NULL,user_id TEXT NOT NULL,operation TEXT NOT NULL,resource TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE TABLE login_failures(email TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until INTEGER NOT NULL)",
+        ),
+    ),
 )
 
 
@@ -345,6 +400,19 @@ class Database:
             for version, statements in MIGRATIONS:
                 if version in versions:
                     continue
+                if version == 32:
+                    # Rebuild the parent table to replace its global unique constraint.
+                    # Keep every referencing row and verify all foreign keys before commit.
+                    connection.commit()
+                    connection.execute("PRAGMA foreign_keys=OFF")
+                    connection.execute("BEGIN IMMEDIATE")
+                    if connection.execute(
+                        "SELECT 1 FROM schema_migrations WHERE version=32"
+                    ).fetchone():
+                        connection.commit()
+                        connection.execute("PRAGMA foreign_keys=ON")
+                        connection.execute("BEGIN IMMEDIATE")
+                        continue
                 for statement in statements:
                     connection.execute(statement)
                 if version == 4:
@@ -353,4 +421,10 @@ class Database:
                     migrate_detection_plans(connection)
                 if version == 19:
                     migrate_plan_resources(connection)
+                if version == 32 and connection.execute("PRAGMA foreign_key_check").fetchone():
+                    raise RuntimeError("工作空间迁移未通过历史引用检查")
                 connection.execute("INSERT INTO schema_migrations(version) VALUES (?)", (version,))
+                if version == 32:
+                    connection.commit()
+                    connection.execute("PRAGMA foreign_keys=ON")
+                    connection.execute("BEGIN IMMEDIATE")

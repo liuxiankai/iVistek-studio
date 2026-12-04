@@ -247,6 +247,15 @@ test('single deletion is visible, preview offers deletion, and cancellation writ
   await dialog.getByRole('button', { name: '保留图片' }).click()
   expect(state.single).toEqual([])
   await page.getByRole('button', { name: '查看图片 image-1.png' }).click()
+  const preview = page.getByRole('dialog', { name: 'image-1.png' })
+  await expect(preview.getByRole('region', { name: '图片引用关系' })).toHaveCount(0)
+  await preview.getByRole('button', { name: '下一张图片' }).click()
+  const second = page.getByRole('dialog', { name: 'image-2.png' })
+  await expect(second).toBeVisible()
+  await second.getByRole('button', { name: '上一张图片' }).focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(preview).toBeVisible()
+  await preview.getByRole('button', { name: '图片信息' }).click()
   await page
     .getByRole('dialog', { name: 'image-1.png' })
     .getByRole('button', { name: '删除图片', exact: true })
@@ -335,7 +344,7 @@ test('page and filter changes clear selection; deleting last page returns to pre
   await page.getByRole('button', { name: '搜索', exact: true }).click()
   await expect(page.locator('.image-card')).toHaveCount(1)
   await expect(page.locator('.image-selection-bar')).toContainText('已选 0 张')
-  await expect(page.getByRole('button', { name: '批量删除', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '批量删除', exact: true })).toHaveCount(0)
   expect(state.errors).toEqual([])
 })
 
@@ -345,10 +354,54 @@ test('archived projects remain read-only in grid and original preview', async ({
   await expect(page.getByRole('button', { name: /删除/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '批量清空标注', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '查看图片 image-1.png' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '图片信息' }).click()
   await expect(
     page.getByRole('dialog').getByRole('button', { name: '删除图片', exact: true }),
   ).toHaveCount(0)
   expect(state.requests).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('preview crosses a filtered page boundary and reads references only on demand', async ({
+  page,
+}) => {
+  const state = await setup(page, { count: 50 })
+  const target = state.items[48]!
+  target.annotation_state = 'completed'
+  const refs: string[] = []
+  await page.route('**/references?*', async (route) => {
+    refs.push(route.request().url())
+    await route.fulfill({ json: { items: [], total: 0, page: 1, page_size: 20, image: target } })
+  })
+  await page.route('**/annotation', (route) =>
+    route.fulfill({ json: { objects: [{ id: 'box', x: 0.2, y: 0.3, width: 0.4, height: 0.25 }] } }),
+  )
+  const search = page.getByRole('textbox', { name: '搜索图片', exact: true })
+  await search.fill('image-')
+  await page.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(page.locator('.image-card')).toHaveCount(48)
+  await search.fill('尚未提交的搜索')
+  await page.getByRole('button', { name: '查看图片 image-48.png' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '放大预览' }).click()
+  await expect(page.getByRole('button', { name: '适应画面', exact: true })).toHaveText('150%')
+  await page.getByRole('dialog').getByRole('button', { name: '下一张图片' }).click()
+  await expect(page.getByRole('button', { name: '适应画面', exact: true })).toHaveText('100%')
+  const dialog = page.getByRole('dialog', { name: target.filename })
+  await expect(dialog).toContainText('49 / 50')
+  await expect(dialog.locator('svg rect[vector-effect]')).toHaveCount(1)
+  await dialog.getByRole('button', { name: '标注框', exact: true }).click()
+  await expect(dialog.locator('rect[vector-effect]')).toHaveCount(0)
+  expect(refs).toHaveLength(0)
+  await dialog.getByRole('button', { name: '图片信息' }).click()
+  await expect(dialog).toContainText('暂无引用记录')
+  expect(refs).toHaveLength(1)
+  await dialog.getByRole('button', { name: '图片信息' }).click()
+  await dialog.screenshot({
+    path: 'var/verification/data-design-preview.png',
+    animations: 'disabled',
+  })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.image-card')).toHaveCount(2)
   expect(state.errors).toEqual([])
 })
 
@@ -373,7 +426,7 @@ test('bulk annotation clearing confirms exact scope, retries the same revisions 
       })
     },
   })
-  await expect(page.getByRole('button', { name: '批量清空标注', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '批量清空标注', exact: true })).toHaveCount(0)
   for (const index of [1, 2])
     await page.getByRole('checkbox', { name: `选择图片 image-${index}.png`, exact: true }).check()
   await page.getByRole('button', { name: '批量清空标注', exact: true }).click()

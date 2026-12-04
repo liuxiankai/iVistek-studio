@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import grpc
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from ivistek_contracts.v1.pairing_pb2_grpc import add_StationPairingServicer_to_server
@@ -18,8 +18,12 @@ from ivistek_runtime.config import Deployment
 from ivistek_runtime.health import serve
 from ivistek_runtime.local_connection import publish
 from pydantic import BaseModel
+from starlette.middleware.base import RequestResponseEndpoint
 
 from .infrastructure.database import Database
+from .modules.accounts.gateway import authorize
+from .modules.accounts.routes import account_routes
+from .modules.accounts.service import Accounts
 from .modules.ai.resources import Resources as AIResources
 from .modules.ai.routes import ai_routes
 from .modules.ai.service import AIAssistance
@@ -28,8 +32,11 @@ from .modules.api import routes
 from .modules.assistant.routes import assistant_routes
 from .modules.assistant.service import Assistant
 from .modules.assistant.tools import Tools as AssistantTools
+from .modules.data.recycle import RecycleBin, recycle_routes
+from .modules.data.references import image_reference_routes
 from .modules.data.service import DataService
 from .modules.data.storage import ImageFiles
+from .modules.data.usage import StorageOverview, storage_routes
 from .modules.datasets.routes import dataset_routes
 from .modules.datasets.service import Datasets
 from .modules.detection.field import FieldGateway
@@ -46,6 +53,7 @@ from .modules.stations.pairing import Pairing, pairing_routes
 from .modules.stations.routes import station_routes
 from .modules.stations.rpc import Gateway
 from .modules.stations.service import Stations
+from .modules.training.cleanup import training_storage_routes
 from .modules.training.client import TrainerClient
 from .modules.training.routes import training_routes
 from .modules.training.service import TrainingService
@@ -69,6 +77,7 @@ def create_app(config: Deployment) -> FastAPI:
     projects = Projects(database)
     files = ImageFiles(root / "images")
     data = DataService(database, files)
+    recycle = RecycleBin(data)
     ai = AIAssistance(AIResources(database, files, root / "ai"))
     transfers = ProjectTransfers(database, files, root / "project-transfers")
     deletion = ProjectDeletion(database, root)
@@ -108,6 +117,7 @@ def create_app(config: Deployment) -> FastAPI:
 
         with serve("platform", config.nodes["platform"], register):
             files.prepare()
+            recycle.recover()
             app.state.data = data
             data.start()
             try:
@@ -131,12 +141,45 @@ def create_app(config: Deployment) -> FastAPI:
                 await asyncio.to_thread(training.close)
                 await asyncio.to_thread(data.close)
 
-    app = FastAPI(title="iVistek Studio", lifespan=lifespan)
+    def check_access(request: Request) -> None:
+        authorize(database, request)
+
+    app = FastAPI(
+        title="iVistek Studio",
+        lifespan=lifespan,
+        dependencies=[Depends(check_access)],
+    )
+    app.include_router(account_routes(Accounts(database), bool(config.web.public_origin)))
+
+    @app.middleware("http")
+    async def team_boundary(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        origin = config.web.public_origin
+        host = request.headers.get("host", "")
+        if origin:
+            if "https://" + host != origin:
+                return JSONResponse({"message": "网页来源不匹配"}, status_code=403)
+        elif request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            return JSONResponse({"message": "远程访问需要配置 HTTPS 来源"}, status_code=403)
+        if request.method not in {"HEAD", "GET", "OPTIONS"} and request.headers.get("origin") != (
+            origin or "http://" + host
+        ):
+            return JSONResponse({"message": "请从本平台网页提交操作"}, status_code=403)
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    app.include_router(image_reference_routes(database))
     app.include_router(routes(projects, data))
+    app.include_router(recycle_routes(recycle))
+    app.include_router(storage_routes(StorageOverview(recycle, transfers), config))
     app.include_router(transfer_routes(transfers))
     app.include_router(deletion_routes(deletion))
     app.include_router(dataset_routes(datasets))
     app.include_router(training_routes(training))
+    app.include_router(training_storage_routes(training))
     app.include_router(validation_routes(validations))
     app.include_router(assistance_routes(assistance))
     app.include_router(ai_routes(ai))

@@ -10,6 +10,7 @@ const props = defineProps<{
   runId: string
   kind?: string
   category?: string | null
+  categoryLabel?: string
   imageId?: string
 }>()
 const emit = defineEmits<{
@@ -72,6 +73,14 @@ onUnmounted(() => controller.abort())
 <template>
   <AppDialog title="加入问题复核" :busy="busy" @close="emit('close')"
     ><div class="dialog-body">
+      <p v-if="categoryLabel || kind !== 'problems'">
+        <strong
+          >{{ categoryLabel || '全部类别' }} ·
+          {{
+            kind === 'false_positive' ? '误检' : kind === 'false_negative' ? '漏检' : '误检与漏检'
+          }}</strong
+        >
+      </p>
       <p>
         {{
           loading

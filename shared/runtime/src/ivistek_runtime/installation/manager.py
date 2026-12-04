@@ -25,12 +25,15 @@ def install(
     config_path: Path,
     *,
     engine: bool = False,
+    prebuilt_web: bool = False,
 ) -> Installation:
     root = absolute(root)
     if root.exists():
         raise MaintenanceError("安装目标已存在，请指定新的空位置。")
     if side == "station" and engine:
         raise MaintenanceError("工位不安装模型引擎。")
+    if side == "station" and prebuilt_web:
+        raise MaintenanceError("预构建网页仅用于服务端。")
     config = load(config_path)
     if (side == "server" and ("platform" not in config.nodes or "station" in config.nodes)) or (
         side == "station" and set(config.nodes) != {"station"}
@@ -60,7 +63,7 @@ def install(
         write_json(root / "credentials.json", values)
         state = Installation(side=side, active=version, config="config/initial.toml", engine=engine)
         releases.write_config(root / state.config, config)
-        releases.prepare(source, root, side, version, engine)
+        releases.prepare(source, root, side, version, engine, prebuilt_web)
         supervisor.run(root, state, smoke=True)
         save(root, state)
         (root / "control/maintenance").unlink()
@@ -110,14 +113,14 @@ def recover(root: Path) -> Installation:
     return restored
 
 
-def upgrade(source: Path, root: Path, version: str) -> Installation:
+def upgrade(source: Path, root: Path, version: str, *, prebuilt_web: bool = False) -> Installation:
     root = absolute(root)
     with FileLock(root / "control/operation.lock", timeout=0):
         before = read(root)
         if (root / "control/maintenance").exists():
             raise MaintenanceError("上次维护未完成，请先执行 recover。")
         # Build while the existing release is still usable. Failure does not stop it.
-        releases.prepare(source, root, before.side, version, before.engine)
+        releases.prepare(source, root, before.side, version, before.engine, prebuilt_web)
         (root / "control/maintenance").touch()
         supervisor.request_stop(root)
         snapshot = f"backups/pre-upgrade-{uuid4().hex}"

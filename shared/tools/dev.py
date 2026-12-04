@@ -124,7 +124,10 @@ def web_command(config: Deployment, port: int) -> tuple[list[str], dict[str, str
     host = f"[{config.web.host}]" if ":" in config.web.host else config.web.host
     return (
         [node, str(vite), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-        {**os.environ, "IVISTEK_API_URL": f"http://{host}:{config.web.port}"},
+        {
+            **os.environ,
+            "IVISTEK_API_URL": f"http://{host}:{config.web.port}",
+        },
     )
 
 
@@ -233,6 +236,9 @@ def run(
             )
             # Exercise the actual browser proxy, not just the Vite listener.
             opener = build_opener(ProxyHandler({}))
+            probe = "/api/account/session"
+            if config.web.public_origin:
+                probe = "/"
             deadline = time.monotonic() + 30
             while True:
                 if stop.is_set() or any(path.exists() for path in stop_files):
@@ -240,7 +246,7 @@ def run(
                 if any(p.poll() is not None for p in processes) or time.monotonic() >= deadline:
                     raise StartupError("网页启动失败，请检查上方错误、网页端口和前端依赖。")
                 try:
-                    with opener.open(f"http://127.0.0.1:{web_port}/api/system", timeout=1):
+                    with opener.open(f"http://127.0.0.1:{web_port}{probe}", timeout=1):
                         break
                 except (URLError, TimeoutError, OSError, HTTPException):
                     stop.wait(0.2)

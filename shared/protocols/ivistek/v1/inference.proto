@@ -41,4 +41,6 @@ message Prediction {
   // elapsed_ms includes decode, preparation, model computation and result packing.
   double model_ms = 7;
   double decode_ms = 8;
+  // Bounded execution facts produced by the worker that made this prediction.
+  map<string, string> runtime = 9;
 }

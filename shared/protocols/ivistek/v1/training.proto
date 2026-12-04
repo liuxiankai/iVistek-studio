@@ -11,6 +11,34 @@ service Training {
   rpc Get (JobKey) returns (TrainingJob);
   rpc Cancel (JobKey) returns (TrainingJob);
   rpc Download (JobKey) returns (stream BlobChunk);
+  rpc InspectStorage (TrainingStorageRequest) returns (TrainingStorageReply);
+  rpc CleanStorage (TrainingStorageClean) returns (TrainingStorageResult);
+}
+// Fixed resource kinds/identities only; callers cannot supply filesystem paths.
+message TrainingStorageRequest { repeated string job_ids = 1; }
+message TrainingStorageItem {
+  string kind = 1;
+  string key = 2;
+  repeated string job_ids = 3;
+  uint64 bytes = 4;
+  bool complete = 5;
+  bool cleanable = 6;
+  string reason = 7;
+  string fingerprint = 8;
+  string state = 9;
+}
+message TrainingStorageReply { repeated TrainingStorageItem items = 1; }
+message TrainingStorageClean {
+  string request_id = 1;
+  string kind = 2;
+  string key = 3;
+  string fingerprint = 4;
+}
+message TrainingStorageResult {
+  string request_id = 1;
+  uint64 released_bytes = 2;
+  string state = 3;
+  string reason = 4;
 }
 message TrainingEmpty {}
 message TrainingInfo { bool installed = 1; string engine_version = 2; string message = 3; }
@@ -50,4 +78,14 @@ message TrainingJob {
   string log_tail = 7;
   string artifact_sha256 = 8;
   uint64 artifact_size = 9;
+  // Bounded full snapshot: at most 1000 epochs; survives missed polls.
+  repeated TrainingEpoch history = 10;
+  uint32 best_epoch = 11;
+  map<string, string> runtime = 12;
+  bool final_evaluated = 13;
+}
+message TrainingEpoch {
+  uint32 epoch = 1;
+  map<string, double> metrics = 2;
+  double elapsed_seconds = 3;
 }

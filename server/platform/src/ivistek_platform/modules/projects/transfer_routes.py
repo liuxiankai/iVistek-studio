@@ -16,12 +16,12 @@ def transfer_routes(service: ProjectTransfers) -> APIRouter:
     router = APIRouter(prefix="/api/project-transfers")
 
     @router.get("")
-    def history() -> list[dict[str, object]]:
-        return service.list()
+    def history(request: Request) -> list[dict[str, object]]:
+        return service.list(getattr(request.state, "actor", None))
 
     @router.post("", status_code=201)
-    def create(values: TransferInput) -> dict[str, object]:
-        return service.create(values)
+    def create(values: TransferInput, request: Request) -> dict[str, object]:
+        return service.create(values, getattr(request.state, "actor", None))
 
     @router.get("/{identifier}")
     def get(identifier: UUID) -> dict[str, object]:

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { managesProject, platformAdmin } from '../accounts/session'
 import { NButton, NAlert, NTable } from 'naive-ui'
 import { onMounted, ref } from 'vue'
 import { Plus, Pencil, Tags, Trash2 } from '@lucide/vue'
@@ -49,7 +50,7 @@ onMounted(load)
       <p>使用英文或编号作为类别标识，中文填写在说明中。修改标识或说明不改变已有标注关联。</p>
     </div>
     <NButton
-      v-if="!project.archived"
+      v-if="!(project.archived || !managesProject(project))"
       type="primary"
       :disabled="loading || !!error"
       @click="editing = null"
@@ -64,7 +65,9 @@ onMounted(load)
     <Tags :size="34" />
     <h2>还没有类别</h2>
     <p>例如标识 seal_ring，中文说明“密封圈”；或标识 A01，中文说明“阀体”。</p>
-    <NButton v-if="!project.archived" @click="editing = null">添加第一个类别</NButton>
+    <NButton v-if="!(project.archived || !managesProject(project))" @click="editing = null"
+      >添加第一个类别</NButton
+    >
   </div>
   <div v-else-if="!error" class="table-wrap">
     <NTable :bordered="false" :single-line="true"
@@ -84,23 +87,24 @@ onMounted(load)
           <td>
             <div class="category-row-actions">
               <NButton
+                v-if="platformAdmin"
                 text
                 type="primary"
-                :disabled="project.archived"
+                :disabled="project.archived || !managesProject(project)"
                 @click="referenceCategory = item"
                 >AI 参考资料</NButton
               >
               <NButton
                 text
                 type="primary"
-                :disabled="project.archived"
+                :disabled="project.archived || !managesProject(project)"
                 :aria-label="`编辑类别 ${item.name}`"
                 @click="editing = item"
                 ><Pencil :size="14" />编辑</NButton
               ><NButton
                 text
                 type="error"
-                :disabled="project.archived"
+                :disabled="project.archived || !managesProject(project)"
                 :aria-label="`删除类别 ${item.name}`"
                 @click="deleting = item"
                 ><Trash2 :size="14" />删除</NButton

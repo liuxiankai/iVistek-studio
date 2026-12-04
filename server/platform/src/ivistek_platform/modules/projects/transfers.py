@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import UUID, uuid5
 
 from ...infrastructure.database import Database
+from ..accounts.service import Actor, event, project_role
 from ..annotations.service import Annotations
 from ..data.storage import ImageFiles
 from ..data.uploads import safe_filename
@@ -50,24 +51,40 @@ class ProjectTransfers:
                 raise BusinessError(404, "项目传输任务不存在")
             return {key: row[key] for key in row.keys() if key not in {"input_json", "sha256"}}
 
-    def list(self) -> list[dict[str, object]]:
+    def list(self, actor: Actor | None = None) -> list[dict[str, object]]:
+        workspace = actor.workspace if actor else "default"
+        scope = " WHERE workspace_id=?"
+        args = [workspace]
+        if actor and not actor.manages:
+            scope += " AND project_id IN (SELECT project_id FROM project_members WHERE user_id=? AND role='lead')"
+            args.append(actor.user)
         with self.db.connect() as connection:
             ids = [
                 r[0]
                 for r in connection.execute(
-                    "SELECT id FROM project_transfers ORDER BY CASE WHEN state IN ('uploading','queued','running') THEN 0 ELSE 1 END,created_at DESC LIMIT 30"
+                    "SELECT id FROM project_transfers"
+                    + scope
+                    + " ORDER BY CASE WHEN state IN ('uploading','queued','running') THEN 0 ELSE 1 END,created_at DESC LIMIT 30",
+                    args,
                 )
             ]
         return [self.get(identifier) for identifier in ids]
 
-    def create(self, values: TransferInput) -> dict[str, object]:
+    def create(self, values: TransferInput, actor: Actor | None = None) -> dict[str, object]:
         identifier, stamp = values.request_id.hex, now()
+        workspace = actor.workspace if actor else "default"
         with self.db.connect(write=True) as connection:
+            if actor:
+                if values.project_id:
+                    if project_role(connection, actor, values.project_id.hex) != "lead":
+                        raise BusinessError(403, "需要项目负责人权限")
+                elif not actor.manages:
+                    raise BusinessError(403, "需要空间管理权限")
             previous = connection.execute(
-                "SELECT input_json FROM project_transfers WHERE id=?", (identifier,)
+                "SELECT input_json,workspace_id FROM project_transfers WHERE id=?", (identifier,)
             ).fetchone()
             if previous:
-                if previous[0] != values.model_dump_json():
+                if previous["workspace_id"] != workspace or previous[0] != values.model_dump_json():
                     raise BusinessError(409, "请求编号已用于其他项目传输")
             else:
                 if (
@@ -84,12 +101,13 @@ class ProjectTransfers:
                 if (
                     not project_id
                     and connection.execute(
-                        "SELECT 1 FROM projects WHERE name_key=?", (name.casefold(),)
+                        "SELECT 1 FROM projects WHERE name_key=? AND workspace_id=?",
+                        (name.casefold(), workspace),
                     ).fetchone()
                 ):
                     raise BusinessError(409, "项目名称已存在，请使用其他名称")
                 connection.execute(
-                    "INSERT INTO project_transfers(id,input_json,direction,project_id,name,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                    "INSERT INTO project_transfers(id,input_json,direction,project_id,name,state,created_at,updated_at,workspace_id) VALUES (?,?,?,?,?,?,?,?,?)",
                     (
                         identifier,
                         values.model_dump_json(),
@@ -99,8 +117,16 @@ class ProjectTransfers:
                         "queued" if project_id else "uploading",
                         stamp,
                         stamp,
+                        workspace,
                     ),
                 )
+                if actor:
+                    event(
+                        connection,
+                        actor,
+                        "导出项目" if project_id else "导入项目",
+                        project_id or identifier,
+                    )
         self.wake.set()
         return self.get(identifier)
 
@@ -434,7 +460,7 @@ class ProjectTransfers:
                 ).fetchone()[0]:
                     raise BusinessError(409, "项目导入已取消")
                 connection.execute(
-                    "INSERT INTO projects(id,name,name_key,description,task,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO projects(id,name,name_key,description,task,created_at,updated_at,workspace_id) VALUES (?,?,?,?,?,?,?,(SELECT workspace_id FROM project_transfers WHERE id=?))",
                     (
                         identifier,
                         name,
@@ -443,6 +469,7 @@ class ProjectTransfers:
                         package.project.task,
                         stamp,
                         stamp,
+                        identifier,
                     ),
                 )
                 for index, category in enumerate(package.categories):
@@ -572,11 +599,19 @@ class ProjectTransfers:
             raise BusinessError(409, "项目名称已存在或数据冲突，请更换名称重新导入") from error
 
     def download(self, identifier: str) -> Path:
-        row = self.get(identifier)
         path = self.folder(identifier) / "project.zip"
-        if row["direction"] != "export" or row["state"] != "succeeded" or not path.is_file():
-            raise BusinessError(409, "项目包尚未生成或已清理，请重新导出")
-        os.utime(path, None)
+        with self.db.connect(write=True) as connection:
+            row = connection.execute(
+                "SELECT direction,state FROM project_transfers WHERE id=?", (identifier,)
+            ).fetchone()
+            if (
+                not row
+                or row["direction"] != "export"
+                or row["state"] != "succeeded"
+                or not path.is_file()
+            ):
+                raise BusinessError(409, "项目包尚未生成或已清理，请重新导出")
+            os.utime(path, None)
         return path
 
     def expire(self) -> None:
@@ -590,9 +625,12 @@ class ProjectTransfers:
             ]
         for identifier in ids:
             path = self.folder(identifier) / "project.zip"
-            if path.exists() and time.time() - path.stat().st_mtime > 86400:
-                with self.db.connect(write=True) as connection:
+            expired = False
+            with self.db.connect(write=True) as connection:
+                if path.exists() and time.time() - path.stat().st_mtime > 86400:
                     connection.execute(
                         "UPDATE project_transfers SET state='expired' WHERE id=?", (identifier,)
                     )
+                    expired = True
+            if expired:
                 self.cleanup(identifier)

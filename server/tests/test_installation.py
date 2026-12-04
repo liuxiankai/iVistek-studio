@@ -18,6 +18,7 @@ from conftest import free_port
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from filelock import FileLock
+from ivistek_platform.deploy_check import active_work
 from ivistek_platform.web import mount_workbench
 from ivistek_runtime.config import Deployment, Endpoint, Node
 from ivistek_runtime.installation import autostart, manager, releases, supervisor
@@ -29,6 +30,37 @@ def page(directory):
     (directory / "assets").mkdir(parents=True)
     (directory / "index.html").write_text('<html><body><div id="app">workbench</div></body></html>')
     (directory / "assets/app.js").write_text("window.loaded = true;")
+
+
+def test_prebuilt_release_requires_bundle_and_uses_packaged_assets(tmp_path, monkeypatch):
+    source, root = tmp_path / "bundle", tmp_path / "installation"
+    (source / "shared").mkdir(parents=True)
+    lookups = []
+    monkeypatch.setattr(releases.shutil, "which", lambda name: lookups.append(name) or name)
+    monkeypatch.setattr(releases.subprocess, "run", lambda *args, **kwargs: None)
+    with pytest.raises(MaintenanceError, match="预构建"):
+        releases.prepare(source, root, "server", "missing", False, True)
+    page(source / "server/web/dist")
+    target = releases.prepare(source, root, "server", "ready", False, True)
+    assert (target / "server/web/dist/assets/app.js").is_file()
+    assert set(lookups) == {"uv"}
+
+
+def test_busy_deployment_check_detects_active_jobs_and_fails_on_missing_db(tmp_path):
+    from ivistek_platform.infrastructure.database import Database
+
+    path = tmp_path / "platform.sqlite3"
+    with pytest.raises(sqlite3.OperationalError):
+        active_work(path)
+    assert not path.exists()
+    Database(path).migrate()
+    assert not active_work(path)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("ALTER TABLE training_tasks RENAME TO old_training_tasks")
+        db.execute("CREATE TABLE training_tasks(state TEXT)")
+        db.executemany("INSERT INTO training_tasks VALUES(?)", [("running",), ("failed",)])
+        db.commit()
+    assert active_work(path) == ["模型训练"]
 
 
 def test_built_web_history_assets_missing_api_and_traversal(tmp_path, root):

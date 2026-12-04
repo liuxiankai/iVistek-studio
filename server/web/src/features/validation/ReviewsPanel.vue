@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runsModels } from '../accounts/session'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NSelect, NTable, NTag } from 'naive-ui'
@@ -6,8 +7,10 @@ import { RefreshCw } from '@lucide/vue'
 import PagePagination from '../../components/PagePagination.vue'
 import { request, message } from '../../lib/http'
 import { imageUrl, projectPath, type Project } from '../projects/api'
-import { reviewLabels, type ReviewPage } from './api'
+import { useReviewReturn, restoreReviewRow } from './reviewReturn'
+import { reviewLabels, type ReviewPage, type ValidationRun } from './api'
 const props = defineProps<{ project: Project }>()
+const emit = defineEmits<{ compare: [source: ValidationRun] }>()
 const route = useRoute(),
   router = useRouter()
 const status = ref('pending'),
@@ -17,7 +20,39 @@ const status = ref('pending'),
   loading = ref(false),
   error = ref('')
 const runId = computed(() => (typeof route.query.run === 'string' ? route.query.run : ''))
+const newIssuesBaseline = computed(() =>
+  typeof route.query.new_issues_baseline === 'string' ? route.query.new_issues_baseline : undefined,
+)
+const saved = useReviewReturn((image, run) => ({
+  view: 'reviews',
+  status: status.value,
+  page: page.value,
+  pageSize: pageSize.value,
+  index:
+    result.value?.items.findIndex((item) => item.id === image && item.review.run_id === run) ?? -1,
+}))
+let returning = saved?.view === 'reviews' ? saved : undefined
 let controller: AbortController | undefined
+let sourceRequest: AbortController | undefined
+const preparing = ref(false)
+async function validateOtherModel() {
+  sourceRequest?.abort()
+  const current = new AbortController()
+  sourceRequest = current
+  preparing.value = true
+  error.value = ''
+  try {
+    const source = await request<ValidationRun>(
+      `${projectPath(props.project.id)}/validations/${encodeURIComponent(runId.value)}`,
+      { signal: current.signal },
+    )
+    if (!current.signal.aborted) emit('compare', source)
+  } catch (cause) {
+    if (!current.signal.aborted) error.value = message(cause)
+  } finally {
+    if (!current.signal.aborted) preparing.value = false
+  }
+}
 async function load() {
   controller?.abort()
   const current = new AbortController()
@@ -30,11 +65,24 @@ async function load() {
     page_size: String(pageSize.value),
   })
   if (runId.value) query.set('run_id', runId.value)
+  if (newIssuesBaseline.value) query.set('new_issues_baseline', newIssuesBaseline.value)
   try {
     const value = await request<ReviewPage>(`${projectPath(props.project.id)}/reviews?${query}`, {
       signal: current.signal,
     })
-    if (!current.signal.aborted) result.value = value
+    if (current.signal.aborted) return
+    const lastPage = Math.max(1, Math.ceil(value.total / pageSize.value))
+    if (page.value > lastPage) {
+      page.value = lastPage
+      await load()
+      return
+    }
+    result.value = value
+    if (returning) {
+      const position = returning
+      returning = undefined
+      await restoreReviewRow(position)
+    }
   } catch (cause) {
     if (!current.signal.aborted) error.value = message(cause)
   } finally {
@@ -42,17 +90,32 @@ async function load() {
   }
 }
 watch(
-  runId,
+  [runId, newIssuesBaseline, () => route.query.status],
   () => {
-    page.value = 1
+    result.value = null
+    sourceRequest?.abort()
+    preparing.value = false
+    page.value = returning?.page ?? 1
+    const queryStatus = route.query.status
+    status.value =
+      typeof queryStatus === 'string' &&
+      ['pending', 'all', 'corrected', 'confirmed', 'resolved'].includes(queryStatus)
+        ? queryStatus
+        : 'pending'
+    if (returning) {
+      status.value = returning.status
+      pageSize.value = returning.pageSize
+    }
     void load()
   },
   { immediate: true },
 )
-onUnmounted(() => controller?.abort())
-function filterChanged() {
-  page.value = 1
-  void load()
+onUnmounted(() => {
+  controller?.abort()
+  sourceRequest?.abort()
+})
+function filterChanged(value: string) {
+  void router.replace({ query: { ...route.query, status: value } })
 }
 function changePage(value: number) {
   page.value = value
@@ -63,31 +126,52 @@ function changePage(value: number) {
   <section class="reviews-panel">
     <header class="panel-heading">
       <div>
-        <h3>问题复核</h3>
+        <h3>{{ newIssuesBaseline ? '新增问题复核' : '问题复核' }}</h3>
         <p>
-          待复核 {{ result?.counts.pending ?? 0 }} 张 · 已复核
-          {{ result?.counts.resolved ?? 0 }} 张。人工确认标注，保留模型问题来源。
+          <template v-if="result?.new_issues_baseline_name"
+            >对比基准 {{ result.new_issues_baseline_name }} ·
+          </template>
+          待复核 {{ result?.counts.pending ?? 0 }} 张 · 标注已修正
+          {{ result?.counts.corrected ?? 0 }} 张 · 标注无误 {{ result?.counts.confirmed ?? 0 }} 张
         </p>
       </div>
       <div class="project-header-actions">
         <NButton :loading="loading" @click="load"><RefreshCw :size="14" />刷新复核列表</NButton
-        ><RouterLink :to="`/projects/${project.id}/datasets`">创建后续数据集版本</RouterLink>
+        ><NButton
+          v-if="runId && !(project.archived || !runsModels(project))"
+          :loading="preparing"
+          @click="validateOtherModel"
+          >同条件验证其他模型</NButton
+        ><NButton
+          v-if="runId && !(project.archived || !runsModels(project))"
+          type="primary"
+          @click="
+            router.push({ path: `/projects/${project.id}/datasets`, query: { review: runId } })
+          "
+          >创建迭代版本</NButton
+        >
       </div>
     </header>
     <NAlert type="info" :show-icon="false" class="feedback"
-      >模型误检或漏检不一定是标注错误。打开图片复核后，可标记“标注无误”或“标注已修正”。后续再次修改标注时，该图片会重新进入待复核。</NAlert
+      >标注无误的图片保留为模型误检或漏检案例。复核后再次保存标注，该图会回到待复核。</NAlert
     >
     <div class="review-filters">
       <NSelect
-        v-model:value="status"
+        :value="status"
         aria-label="复核状态筛选"
         :options="[
           { value: 'pending', label: '待复核' },
-          { value: 'resolved', label: '已复核' },
+          { value: 'corrected', label: '标注已修正' },
+          { value: 'confirmed', label: '标注无误' },
+          { value: 'resolved', label: '全部已复核' },
           { value: 'all', label: '全部复核记录' },
         ]"
         @update:value="filterChanged"
-      /><NButton v-if="runId" @click="router.replace({ query: { view: 'reviews' } })"
+      /><NButton
+        v-if="newIssuesBaseline"
+        @click="router.replace({ query: { view: 'reviews', run: runId, status } })"
+        >查看本次全部复核</NButton
+      ><NButton v-else-if="runId" @click="router.replace({ query: { view: 'reviews', status } })"
         >查看全部来源</NButton
       >
     </div>
@@ -106,7 +190,11 @@ function changePage(value: number) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="item in result?.items ?? []" :key="`${item.review.run_id}-${item.id}`">
+        <tr
+          v-for="item in result?.items ?? []"
+          :key="`${item.review.run_id}-${item.id}`"
+          :data-review-row="item.review.run_id + '/' + item.id"
+        >
           <td>
             <div class="review-image">
               <img
@@ -117,25 +205,40 @@ function changePage(value: number) {
             </div>
           </td>
           <td>
-            {{ item.review.run_name
-            }}<small>{{ item.review.model_name }} · {{ item.review.dataset_name }}</small>
+            <RouterLink
+              v-if="!runId"
+              :to="{ query: { view: 'reviews', run: item.review.run_id, status } }"
+              >{{ item.review.run_name }}</RouterLink
+            ><template v-else>{{ item.review.run_name }}</template
+            ><small>{{ item.review.model_name }} · {{ item.review.dataset_name }}</small>
           </td>
           <td>误检 {{ item.review.fp }} · 漏检 {{ item.review.fn }}</td>
           <td>
             <NTag
               size="small"
-              :type="item.review.status === 'pending' ? 'warning' : 'success'"
+              :type="
+                item.review.status === 'pending'
+                  ? 'warning'
+                  : item.review.status === 'confirmed'
+                    ? 'info'
+                    : 'success'
+              "
               :bordered="false"
               >{{ reviewLabels[item.review.status] }}</NTag
             ><small v-if="item.review.stale">标注更新后需再次复核</small>
           </td>
           <td>
             <RouterLink
+              data-open-review
               :to="{
                 path: `/projects/${project.id}/annotate`,
-                query: { review: item.review.run_id, image: item.id },
+                query: {
+                  review: item.review.run_id,
+                  image: item.id,
+                  new_issues_baseline: newIssuesBaseline,
+                },
               }"
-              >{{ project.archived ? '查看标注' : '打开复核' }}</RouterLink
+              >{{ project.archived || !runsModels(project) ? '查看标注' : '打开复核' }}</RouterLink
             >
           </td>
         </tr>

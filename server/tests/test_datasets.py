@@ -80,8 +80,8 @@ def test_bulk_clear_keeps_frozen_dataset_and_references(dataset):
     assert annotations.clear_many(project.id, request)["cleared_ids"] == ids
     assert annotations.quality(project.id)["states"]["unannotated"] == len(ids)
     assert datasets.images(project.id, version["id"], "", 1) == before
-    with pytest.raises(BusinessError):
-        data.delete_image(project.id, ids[0])
+    data.delete_image(project.id, ids[0])
+    assert data.files.original(ids[0]).exists()
 
 
 def test_snapshot_and_yolo_export_survive_live_annotation_and_class_edits(dataset):
@@ -124,8 +124,8 @@ def test_snapshot_and_yolo_export_survive_live_annotation_and_class_edits(datase
         ids[0],
         AnnotationInput(revision=2, mutation_id=uuid4(), state="unannotated", objects=[]),
     )
-    with pytest.raises(BusinessError):
-        data.delete_image(project.id, ids[0])
+    data.delete_image(project.id, ids[0])
+    assert data.files.original(ids[0]).exists()
 
 
 def test_preview_staleness_and_request_replay_are_atomic(dataset):

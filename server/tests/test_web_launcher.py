@@ -10,7 +10,7 @@ import time
 import httpx
 import psutil
 import pytest
-from conftest import free_port
+from conftest import free_port, sign_in_owner
 
 
 def wait_until(predicate, timeout=30):
@@ -108,13 +108,15 @@ def test_combined_launcher_owns_web_and_backend(root, tmp_path, stop_mode):
             wait_until(lambda: b"READY " in output.read_bytes() or process.poll() is not None)
             assert process.poll() is None, output.read_text(encoding="utf-8", errors="replace")
             descendants = psutil.Process(process.pid).children(recursive=True)
-            with httpx.Client(trust_env=False) as client:
+            with httpx.Client(base_url=f"http://127.0.0.1:{web_port}", trust_env=False) as client:
+                sign_in_owner(client)
                 assert client.get(f"http://127.0.0.1:{web_port}/", timeout=5).status_code == 200
                 status = client.get(f"http://127.0.0.1:{web_port}/api/system", timeout=5).json()
             assert len(status["services"]) == 3
             assert "mode" not in status
             assert all(service["state"] == "online" for service in status["services"])
-            with httpx.Client(trust_env=False) as client:
+            with httpx.Client(base_url=f"http://127.0.0.1:{web_port}", trust_env=False) as client:
+                sign_in_owner(client)
                 training_environment = client.get(
                     f"http://127.0.0.1:{web_port}/api/training/environment", timeout=10
                 ).json()

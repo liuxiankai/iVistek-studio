@@ -8,8 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
-from conftest import free_port
-from fastapi.testclient import TestClient
+from conftest import free_port, owner_client
 from ivistek_platform.app import create_app
 from ivistek_platform.infrastructure.database import Database
 from ivistek_platform.modules.data.service import DataService
@@ -136,8 +135,8 @@ def test_image_reference_guard_and_project_isolation(services):
             "INSERT INTO image_references VALUES (?,?,?)",
             (image_id, "dataset_version", "test-version"),
         )
-    with pytest.raises(BusinessError):
-        data.delete_image(project.id, image_id)
+    data.delete_image(project.id, image_id)
+    assert data.files.original(image_id).exists()
     with data.db.connect(write=True) as connection:
         connection.execute("DELETE FROM image_references")
     data.delete_image(project.id, image_id)
@@ -286,7 +285,7 @@ def test_http_upload_limits_validation_and_persistence(tmp_path, monkeypatch):
         },
     )
     app = create_app(config)
-    with TestClient(app) as client:
+    with owner_client(app) as client:
         assert client.post("/api/projects", json={"name": "   "}).status_code == 422
         assert (
             client.post("/api/projects", json={"name": "不支持", "task": "segment"}).status_code
@@ -313,9 +312,13 @@ def test_http_upload_limits_validation_and_persistence(tmp_path, monkeypatch):
         images = client.get(f"{base}/images").json()
         assert images["total"] == 1
         image_id = images["items"][0]["id"]
+        references = client.get(f"{base}/images/{image_id}/references")
+        assert references.status_code == 200
+        assert references.json()["image"]["id"] == image_id
+        assert references.json()["total"] == 0
         response = client.get(f"{base}/images/{image_id}/thumbnail")
         assert response.status_code == 200 and response.headers["content-type"] == "image/jpeg"
         assert client.get(f"{base}/images/{image_id}/private").status_code == 404
         assert not list((tmp_path / "platform/images/staging").glob("*.part"))
-    with TestClient(create_app(config)) as client:
+    with owner_client(create_app(config)) as client:
         assert client.get(f"/api/projects/{identifier}").json()["image_count"] == 1

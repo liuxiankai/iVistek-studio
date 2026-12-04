@@ -283,7 +283,7 @@ class DataService:
                     (project_id, item["sha256"]),
                 ).fetchone()
             # A committed item is idempotent even if the process stopped before the next iteration.
-            if duplicate and duplicate["deleted_at"] is None:
+            if duplicate:
                 decoded = None
             else:
                 decoded = self.files.decode(identifier, item["sha256"])
@@ -292,14 +292,24 @@ class DataService:
                 if current["state"] == "cancelled":
                     return True
                 if decoded is None:
+                    # Reimport restores the existing identity, annotations and version links.
+                    if not self.files.original(duplicate["id"]).is_file():
+                        raise ValueError("已有图片原文件缺失，请先检查存储完整性")
                     connection.execute(
-                        "UPDATE import_items SET state='duplicate',image_id=?,error='与项目中已有图片内容相同' WHERE id=?",
-                        (duplicate["id"], identifier),
+                        "UPDATE images SET deleted_at=NULL WHERE id=?", (duplicate["id"],)
+                    )
+                    connection.execute(
+                        "UPDATE import_items SET state=?,image_id=?,error=? WHERE id=?",
+                        (
+                            "succeeded" if duplicate["deleted_at"] else "duplicate",
+                            duplicate["id"],
+                            "已恢复回收站图片及原标注"
+                            if duplicate["deleted_at"]
+                            else "与项目中已有图片内容相同",
+                            identifier,
+                        ),
                     )
                 else:
-                    if duplicate:
-                        # Remove only a soft-deleted, unreferenced row so this file can be reimported.
-                        connection.execute("DELETE FROM images WHERE id=?", (duplicate["id"],))
                     connection.execute(
                         "INSERT INTO images(id,project_id,batch_id,filename,sha256,size_bytes,width,height,media_type,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (
@@ -413,16 +423,10 @@ class DataService:
         if row["deleted_at"] is not None:
             return
         if connection.execute(
-            "SELECT 1 FROM image_references WHERE image_id=? AND owner_type='annotation'",
+            "SELECT 1 FROM image_references WHERE image_id=? AND owner_type NOT IN ('annotation','dataset_version') LIMIT 1",
             (image_id,),
         ).fetchone():
-            raise BusinessError(
-                409, "图片已有标注，请先在标注工作台清空目标并重置为未标注，再删除图片"
-            )
-        if connection.execute(
-            "SELECT 1 FROM image_references WHERE image_id=? LIMIT 1", (image_id,)
-        ).fetchone():
-            raise BusinessError(409, "图片被数据版本或其他记录引用，不能删除")
+            raise BusinessError(409, "图片正在被任务使用，请等待任务结束后移入回收站")
         connection.execute("UPDATE images SET deleted_at=? WHERE id=?", (now(), image_id))
 
     def delete_images(self, project_id: str, image_ids: list[str]) -> dict[str, object]:

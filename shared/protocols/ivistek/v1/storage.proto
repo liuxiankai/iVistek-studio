@@ -1,0 +1,22 @@
+syntax = "proto3";
+package ivistek.v1;
+
+message StorageRequest {}
+message StorageBucket {
+  string path = 1;
+  uint64 files = 2;
+  uint64 bytes = 3;
+}
+message StorageReply {
+  string service_id = 1;
+  string role = 2;
+  string data_directory = 3;
+  uint64 disk_free_bytes = 4;
+  uint64 total_bytes = 5;
+  repeated StorageBucket buckets = 6;
+  bool complete = 7;
+  uint64 skipped = 8;
+  string measured_at = 9;
+}
+// Only the owning service scans its own directory. No arbitrary paths or deletion RPC.
+service Storage { rpc Inspect(StorageRequest) returns (StorageReply); }

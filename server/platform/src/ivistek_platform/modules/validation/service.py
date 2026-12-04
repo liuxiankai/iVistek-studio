@@ -20,6 +20,7 @@ from ..training.service import TrainingService
 from .client import InferenceClient
 from .matching import match, metrics
 from .models import TERMINAL, ResultBox, ResultFilter, ValidationCreate
+from .provenance import EVALUATOR, runtime
 
 
 def summary(row: sqlite3.Row) -> dict[str, object]:
@@ -105,6 +106,35 @@ class Validations:
                     raise BusinessError(409, "相同请求不能更改验证参数")
                 return summary(old)
             dataset = self.datasets.require_version(connection, project_id, values.dataset_id.hex)
+            if values.threshold_source_id:
+                source = self.require(connection, project_id, values.threshold_source_id.hex)
+                original = ValidationCreate.model_validate_json(source["options_json"])
+                if source["state"] != "succeeded" or source["completed"] != source["total"]:
+                    raise BusinessError(409, "阈值分析需从完整成功的验证报告开始")
+                if original.threshold_source_id:
+                    raise BusinessError(409, "请使用阈值分析的原始报告作为来源")
+                if any(
+                    getattr(values, key) != getattr(original, key)
+                    for key in (
+                        "model_id",
+                        "dataset_id",
+                        "split",
+                        "match_iou",
+                        "image_size",
+                        "device",
+                    )
+                ):
+                    raise BusinessError(409, "阈值分析只能更改置信度，不能更改模型、数据或其他参数")
+            if values.comparison_base_id:
+                baseline = self.require(connection, project_id, values.comparison_base_id.hex)
+                original = ValidationCreate.model_validate_json(baseline["options_json"])
+                if baseline["state"] != "succeeded" or baseline["completed"] != baseline["total"]:
+                    raise BusinessError(409, "基准验证尚未完整完成")
+                if any(
+                    getattr(values, key) != getattr(original, key)
+                    for key in ("dataset_id", "split", "confidence", "match_iou", "image_size")
+                ):
+                    raise BusinessError(409, "同条件验证不能更改基准数据、阈值或输入尺寸")
             model = connection.execute(
                 "SELECT * FROM model_versions WHERE id=? AND project_id=?",
                 (values.model_id.hex, project_id),
@@ -134,6 +164,7 @@ class Validations:
                 (model["id"], values.dataset_id.hex, values.split),
             ).fetchone()[0]
             context = {
+                "evaluator": EVALUATOR,
                 "model_name": model["name"],
                 "model_sha256": model["sha256"],
                 "dataset_name": dataset["name"],
@@ -173,15 +204,20 @@ class Validations:
         with self.db.connect() as connection:
             return summary(self.require(connection, project_id, run_id))
 
-    def list(self, project_id: str, page: int, page_size: int = 20) -> dict[str, object]:
+    def list(
+        self, project_id: str, page: int, page_size: int = 20, *, completed_model: str | None = None
+    ) -> dict[str, object]:
         with self.db.connect() as connection:
             require_project(connection, project_id)
-            total = connection.execute(
-                "SELECT count(*) FROM validation_runs WHERE project_id=?", (project_id,)
-            ).fetchone()[0]
+            scope = " FROM validation_runs WHERE project_id=?"
+            args = [project_id]
+            if completed_model:
+                scope += " AND model_id=? AND state='succeeded' AND completed=total"
+                args.append(completed_model)
+            total = connection.execute("SELECT count(*)" + scope, args).fetchone()[0]
             rows = connection.execute(
-                "SELECT * FROM validation_runs WHERE project_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
-                (project_id, page_size, (page - 1) * page_size),
+                "SELECT *" + scope + " ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+                (*args, page_size, (page - 1) * page_size),
             )
             return {
                 "items": [summary(row) for row in rows],
@@ -250,6 +286,7 @@ class Validations:
                         "tp": row["tp"],
                         "fp": row["fp"],
                         "fn": row["fn"],
+                        **({"category_counts": result["counts"][category.hex]} if category else {}),
                         "limit_reached": result["limit_reached"],
                     }
                 )
@@ -327,6 +364,7 @@ class Validations:
                 ),
                 lambda: self.cancelled(run_id),
             )
+            observed_runtime = runtime(prediction.runtime)
             if list(prediction.names) != [c.name for c in categories]:
                 raise ValueError("模型的实际类别与训练版本不一致，已停止统计")
             if (prediction.width, prediction.height) != (image.width, image.height):
@@ -379,6 +417,20 @@ class Validations:
                 current = self.require(connection, row["project_id"], run_id)
                 if current["cancel_requested"] or self.stop.is_set():
                     raise InterruptedError("验证已停止")
+                frozen_context = json.loads(current["context_json"])
+                if current["completed"] and frozen_context.get("evaluator") != EVALUATOR:
+                    raise ValueError("验证匹配算法版本改变或未记录，已停止；请重新创建验证")
+                if current["completed"] and frozen_context.get("runtime", {}) != observed_runtime:
+                    raise ValueError(
+                        "验证执行中推理环境或图像处理版本改变，已停止以避免混合口径；请重新创建验证"
+                    )
+                if not current["completed"]:
+                    frozen_context["evaluator"] = EVALUATOR
+                    frozen_context["runtime"] = observed_runtime
+                    connection.execute(
+                        "UPDATE validation_runs SET context_json=? WHERE id=?",
+                        (json.dumps(frozen_context, ensure_ascii=False), run_id),
+                    )
                 totals = {key: sum(c[key] for c in counts.values()) for key in ("tp", "fp", "fn")}
                 inserted = connection.execute(
                     "INSERT OR IGNORE INTO validation_results(run_id,image_id,tp,fp,fn,result_json) VALUES (?,?,?,?,?,?)",
@@ -392,14 +444,22 @@ class Validations:
                     ),
                 ).rowcount
                 if inserted:
+                    frozen_context["limited_images"] = frozen_context.get(
+                        "limited_images", 0
+                    ) + int(prediction.limit_reached)
                     accumulated = json.loads(current["counts_json"])
                     for category_id, count in counts.items():
                         target = accumulated.setdefault(category_id, {"tp": 0, "fp": 0, "fn": 0})
                         for key, value in count.items():
                             target[key] += value
                     connection.execute(
-                        "UPDATE validation_runs SET completed=completed+1,counts_json=?,error='',updated_at=? WHERE id=?",
-                        (json.dumps(accumulated), now(), run_id),
+                        "UPDATE validation_runs SET completed=completed+1,counts_json=?,context_json=?,error='',updated_at=? WHERE id=?",
+                        (
+                            json.dumps(accumulated),
+                            json.dumps(frozen_context, ensure_ascii=False),
+                            now(),
+                            run_id,
+                        ),
                     )
         self.state(run_id, "succeeded")
 

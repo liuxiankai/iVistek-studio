@@ -1,3 +1,8 @@
+let workspace = ''
+export function setRequestWorkspace(id: string) {
+  workspace = id
+}
+
 export class HttpError extends Error {
   constructor(
     message: string,
@@ -17,6 +22,7 @@ export async function request<T>(
     response = await fetch(`/api${path}`, {
       ...init,
       headers: {
+        ...(workspace ? { 'X-Workspace': workspace } : {}),
         ...(typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
         ...options.headers,
       },
@@ -30,6 +36,8 @@ export async function request<T>(
     throw new Error('连接服务端失败或请求超时，请检查连接后重试。', { cause: error })
   }
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/account/') && workspace)
+      window.dispatchEvent(new Event('ivistek-session-expired'))
     const body: unknown = await response.json().catch(() => null)
     const message =
       body && typeof body === 'object' && 'message' in body && typeof body.message === 'string'

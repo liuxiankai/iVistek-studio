@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
+import { useImageViewport } from '../../components/useImageViewport'
 import { categoryLabel, imageUrl } from '../projects/api'
 import type { EvaluationCategory, ImageResult, ResultBox } from './api'
 
 const props = defineProps<{
+  categoryId?: string
   projectId: string
   detail: ImageResult
   categories: EvaluationCategory[]
@@ -15,8 +17,6 @@ const emit = defineEmits<{ error: [] }>()
 const view = defineModel<{ zoom: number; x: number; y: number }>('view', {
   default: () => ({ zoom: 1, x: 0, y: 0 }),
 })
-const viewport = ref<HTMLElement>()
-let drag: { x: number; y: number; originX: number; originY: number } | null = null
 const colors = { tp: '#16836a', fp: '#db3e47', fn: '#b86a00' }
 const boxes = computed(() =>
   [
@@ -26,37 +26,19 @@ const boxes = computed(() =>
     ...(props.showPredictions
       ? props.detail.predictions.map((box) => ({ ...box, layer: 'prediction' as const }))
       : []),
-  ].filter((box) => !props.problemsOnly || box.status !== 'tp'),
+  ].filter(
+    (box) =>
+      (!props.categoryId || box.category_id === props.categoryId) &&
+      (!props.problemsOnly || box.status !== 'tp'),
+  ),
 )
 const fontSize = computed(() => Math.max(props.detail.width, props.detail.height) / 65)
 function label(box: ResultBox) {
   const category = props.categories.find((item) => item.id === box.category_id)
   return `${category ? categoryLabel(category) : box.category_id}${box.confidence === null ? '' : ` ${(box.confidence * 100).toFixed(0)}%`}`
 }
-function wheel(event: WheelEvent) {
-  const zoom = Math.min(8, Math.max(1, view.value.zoom * (event.deltaY > 0 ? 0.9 : 1.1)))
-  view.value = zoom === 1 ? { zoom, x: 0, y: 0 } : { ...view.value, zoom }
-}
-function pointerDown(event: PointerEvent) {
-  if (event.button !== 0) return
-  drag = { x: event.clientX, y: event.clientY, originX: view.value.x, originY: view.value.y }
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-}
-function pointerMove(event: PointerEvent) {
-  if (!drag || !viewport.value) return
-  // Relative offsets keep both comparison canvases aligned across different viewport sizes.
-  view.value = {
-    ...view.value,
-    x: drag.originX + (event.clientX - drag.x) / viewport.value.clientWidth,
-    y: drag.originY + (event.clientY - drag.y) / viewport.value.clientHeight,
-  }
-}
-watch(
-  () => props.detail.image_id,
-  () => {
-    drag = null
-  },
-)
+const { viewport, wheel, pointerDown, pointerMove, stopDrag } = useImageViewport(view)
+watch(() => props.detail.image_id, stopDrag)
 </script>
 <template>
   <div
@@ -65,9 +47,9 @@ watch(
     @wheel.prevent="wheel"
     @pointerdown="pointerDown"
     @pointermove="pointerMove"
-    @pointerup="drag = null"
-    @pointercancel="drag = null"
-    @lostpointercapture="drag = null"
+    @pointerup="stopDrag"
+    @pointercancel="stopDrag"
+    @lostpointercapture="stopDrag"
   >
     <svg
       :viewBox="`0 0 ${detail.width} ${detail.height}`"

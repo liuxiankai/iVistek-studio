@@ -3,6 +3,7 @@ import type { Category, DataImage } from '../projects/api'
 
 export interface DatasetOptions {
   base_version_id: string | null
+  exclude_trashed?: boolean
   batch_ids: string[]
   train_percent: number
   val_percent: number
@@ -37,8 +38,19 @@ export interface DatasetReport {
 export interface DatasetPreview {
   fingerprint: string
   report: DatasetReport
+  review_images?: ReviewChange[]
 }
+export interface ReviewChange {
+  id: string
+  filename: string
+  change: 'changed' | 'unchanged' | 'added' | 'trashed' | 'unfinished'
+  before_split: keyof typeof splitLabels | null
+  after_split: keyof typeof splitLabels | null
+  status: 'confirmed' | 'pending' | 'corrected' | null
+}
+export type ComparedImage = Pick<DatasetImage, 'width' | 'height' | 'state' | 'objects'>
 export interface DatasetVersion extends DatasetPreview {
+  source_validation_id?: string | null
   id: string
   project_id: string
   name: string

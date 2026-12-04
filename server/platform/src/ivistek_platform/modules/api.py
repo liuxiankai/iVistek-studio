@@ -56,9 +56,9 @@ def routes(projects: Projects, data: DataService) -> APIRouter:
 
     @router.put("/{project_id}/images/{image_id}/annotation")
     def save_annotation(
-        project_id: str, image_id: str, values: AnnotationInput
+        project_id: str, image_id: str, values: AnnotationInput, request: Request
     ) -> dict[str, object]:
-        return annotations.save(project_id, image_id, values)
+        return annotations.save(project_id, image_id, values, getattr(request.state, "actor", None))
 
     @router.get("/{project_id}/images/{image_id}")
     def get_image(project_id: str, image_id: str) -> dict[str, object]:
@@ -66,20 +66,32 @@ def routes(projects: Projects, data: DataService) -> APIRouter:
 
     @router.get("")
     def list_projects(
+        request: Request,
         search: str = Query("", max_length=80),
         archived: bool = False,
         page: int = Query(1, ge=1),
         page_size: int = Query(12, ge=1, le=60),
     ) -> dict[str, object]:
-        return projects.list_projects(search, archived, page, page_size)
+        actor = getattr(request.state, "actor", None)
+        return projects.list_projects(
+            search,
+            archived,
+            page,
+            page_size,
+            workspace=actor.workspace if actor else "default",
+            member=actor.user if actor and not actor.manages else None,
+        )
 
     @router.post("", status_code=201)
-    def create_project(values: ProjectInput) -> Project:
-        return projects.create(values)
+    def create_project(values: ProjectInput, request: Request) -> Project:
+        actor = getattr(request.state, "actor", None)
+        return projects.create(values, actor.workspace if actor else "default")
 
     @router.get("/{project_id}")
-    def get_project(project_id: str) -> Project:
-        return projects.get(project_id)
+    def get_project(project_id: str, request: Request) -> Project:
+        project = projects.get(project_id)
+        project.access_role = getattr(request.state, "project_role", None)
+        return project
 
     @router.put("/{project_id}")
     def update_project(project_id: str, values: ProjectInput) -> Project:
@@ -214,7 +226,13 @@ def routes(projects: Projects, data: DataService) -> APIRouter:
 
     @router.get("/{project_id}/images/{image_id}/{variant}")
     def image_file(project_id: str, image_id: str, variant: str) -> FileResponse:
-        item = data.image(project_id, image_id)
+        with data.db.connect() as connection:
+            item = connection.execute(
+                "SELECT * FROM images WHERE project_id=? AND id=? AND (deleted_at IS NULL OR EXISTS (SELECT 1 FROM dataset_images WHERE image_id=images.id))",
+                (project_id, image_id),
+            ).fetchone()
+        if item is None:
+            raise BusinessError(404, "图片不存在或已移入回收站")
         if variant not in ("original", "thumbnail"):
             raise BusinessError(404, "图片资源不存在")
         path = (

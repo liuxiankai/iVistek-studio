@@ -1,5 +1,5 @@
 import grpc
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse
 
 from .exports import ExportCreate, summary
@@ -23,8 +23,9 @@ def training_routes(service: TrainingService) -> APIRouter:
             }
 
     @router.post("/projects/{project_id}/training", status_code=201)
-    def create(project_id: str, values: TrainingCreate) -> dict[str, object]:
-        return service.create(project_id, values)
+    def create(project_id: str, values: TrainingCreate, request: Request) -> dict[str, object]:
+        actor = getattr(request.state, "actor", None)
+        return service.create(project_id, values, actor.user if actor else None)
 
     @router.get("/projects/{project_id}/training")
     def tasks(

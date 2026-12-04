@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runsModels } from '../accounts/session'
 import {
   NButton,
   NButtonGroup,
@@ -52,8 +53,14 @@ const currentFile = ref<File | null>(null),
   transferred = ref(0)
 const selectedSize = computed(() => selected.value.reduce((sum, file) => sum + file.size, 0))
 const activeCount = computed(() => batches.value.filter(activeImport).length)
+const issuesOnly = ref(false)
+const hasIssues = (batch: ImportBatch) =>
+  batch.failed > 0 || batch.duplicate > 0 || batch.state === 'failed'
+const issueCount = computed(() => batches.value.filter(hasIssues).length)
 const displayBatches = computed(() =>
-  [...batches.value].sort((a, b) => Number(activeImport(b)) - Number(activeImport(a))),
+  batches.value
+    .filter((batch) => !issuesOnly.value || hasIssues(batch))
+    .sort((a, b) => Number(activeImport(b)) - Number(activeImport(a))),
 )
 const labels = {
   uploading: '待完成上传',
@@ -231,7 +238,6 @@ onUnmounted(() => {
     <div class="panel-heading">
       <div>
         <h2>导入记录</h2>
-        <p>导入图片或从视频抽帧，在这里跟踪每个批次的处理结果。</p>
       </div>
       <NButton @click="refresh"><RefreshCw :size="15" />刷新记录</NButton>
     </div>
@@ -241,12 +247,18 @@ onUnmounted(() => {
     <NAlert v-if="loadError" class="feedback" type="error" :show-icon="false" role="alert">
       {{ loadError }} <NButton @click="refresh">重试</NButton>
     </NAlert>
-    <div class="import-content" :class="{ 'is-archived': project.archived }">
-      <section v-if="!project.archived" class="import-composer" aria-label="导入数据">
+    <div
+      class="import-content"
+      :class="{ 'is-archived': project.archived || !runsModels(project) }"
+    >
+      <section
+        v-if="!(project.archived || !runsModels(project))"
+        class="import-composer"
+        aria-label="导入数据"
+      >
         <div class="import-method">
           <div class="import-method-heading">
             <h3>添加素材</h3>
-            <span>自动校验与去重</span>
           </div>
           <NButtonGroup aria-label="导入方式">
             <NButton
@@ -268,13 +280,16 @@ onUnmounted(() => {
           </NButtonGroup>
         </div>
         <VideoImportPanel
-          v-if="!project.archived && mode === 'video'"
+          v-if="!(project.archived || !runsModels(project)) && mode === 'video'"
           :project-id="project.id"
           @changed="refresh"
           @busy="videoBusy = $event"
           @active-batch="activeVideoId = $event"
         />
-        <section v-if="!project.archived && mode === 'images'" class="import-box">
+        <section
+          v-if="!(project.archived || !runsModels(project)) && mode === 'images'"
+          class="import-box"
+        >
           <ImportProgress
             v-if="uploading"
             :steps="['上传图片', '图片入库']"
@@ -356,10 +371,18 @@ onUnmounted(() => {
             <h3>
               批次记录 <span class="batch-count">{{ batches.length }}</span>
             </h3>
-            <p>显示最近 50 个批次，进行中的任务优先显示。上传完成后可离开页面。</p>
+            <p>最近 50 个批次，进行中的任务排在前面。</p>
           </div>
           <NTag v-if="activeCount" type="info" :bordered="false"
             >{{ activeCount }} 个任务进行中</NTag
+          >
+          <NButton
+            v-if="batches.length"
+            size="small"
+            :aria-pressed="issuesOnly"
+            :type="issuesOnly ? 'primary' : 'default'"
+            @click="issuesOnly = !issuesOnly"
+            >只看重复或失败（{{ issueCount }}）</NButton
           >
         </div>
         <div v-if="!loaded && !loadError" class="loading-state">正在读取记录…</div>
@@ -368,6 +391,7 @@ onUnmounted(() => {
           <h2>暂无导入记录</h2>
           <p>导入的图片会按批次保留来源与处理结果。</p>
         </div>
+        <p v-else-if="!displayBatches.length" class="muted">最近批次中没有重复或失败记录。</p>
         <div v-else class="batch-list" aria-label="导入批次">
           <div class="batch-columns" aria-hidden="true">
             <span>批次 / 来源</span><span>状态</span><span>处理结果（张）</span><span>操作</span>
@@ -452,7 +476,7 @@ onUnmounted(() => {
                   v-if="
                     batch.state === 'uploading' &&
                     (batch.total || batch.video?.sha256) &&
-                    !project.archived
+                    !(project.archived || !runsModels(project))
                   "
                   :disabled="
                     handling === batch.id ||
@@ -464,7 +488,8 @@ onUnmounted(() => {
                   处理已上传文件</NButton
                 ><NButton
                   v-if="
-                    ['uploading', 'queued', 'running'].includes(batch.state) && !project.archived
+                    ['uploading', 'queued', 'running'].includes(batch.state) &&
+                    !(project.archived || !runsModels(project))
                   "
                   :disabled="
                     handling === batch.id ||

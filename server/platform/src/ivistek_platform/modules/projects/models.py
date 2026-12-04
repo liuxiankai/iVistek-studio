@@ -44,6 +44,7 @@ class CategoryInput(Input):
 
 
 class Project(BaseModel):
+    access_role: Literal["lead", "engineer", "annotator", "viewer"] | None = None
     id: str
     name: str
     description: str
@@ -51,6 +52,7 @@ class Project(BaseModel):
     archived: bool
     created_at: str
     updated_at: str
+    cover_image_id: str | None = None
     image_count: int = 0
     category_count: int = 0
 

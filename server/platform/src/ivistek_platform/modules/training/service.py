@@ -19,6 +19,7 @@ from ..projects.models import BusinessError, new_id, now
 from ..projects.repository import require_project
 from .client import TrainerClient
 from .exports import ModelExports
+from .history import evidence
 from .models import TERMINAL, TrainingCreate
 
 
@@ -35,6 +36,7 @@ def task_summary(row: sqlite3.Row) -> dict[str, object]:
             "epoch",
             "error",
             "log_tail",
+            "requested_by",
             "created_at",
             "updated_at",
         )
@@ -53,6 +55,7 @@ class TrainingService:
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.thread: threading.Thread | None = None
+        self.storage_lock = threading.RLock()
 
     def start(self) -> None:
         (self.root / "packages").mkdir(parents=True, exist_ok=True)
@@ -72,7 +75,9 @@ class TrainingService:
         if self.exports.thread:
             self.exports.thread.join(15)
 
-    def create(self, project_id: str, values: TrainingCreate) -> dict[str, object]:
+    def create(
+        self, project_id: str, values: TrainingCreate, requested_by: str | None = None
+    ) -> dict[str, object]:
         serialized = values.model_dump_json()
         request_hash = hashlib.sha256(serialized.encode()).hexdigest()
         with self.db.connect(write=True) as connection:
@@ -115,7 +120,7 @@ class TrainingService:
                 raise BusinessError(429, "训练队列已满，请等待任务完成")
             job_id, timestamp = new_id(), now()
             connection.execute(
-                "INSERT INTO training_tasks(id,project_id,dataset_id,base_model_id,name,request_id,request_hash,options_json,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO training_tasks(id,project_id,dataset_id,base_model_id,name,request_id,request_hash,options_json,state,created_at,updated_at,requested_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     job_id,
                     project_id,
@@ -128,6 +133,7 @@ class TrainingService:
                     "preparing",
                     timestamp,
                     timestamp,
+                    requested_by,
                 ),
             )
             row = connection.execute(
@@ -160,7 +166,7 @@ class TrainingService:
             ).fetchone()
             if not row:
                 raise BusinessError(404, "训练任务不存在")
-            return task_summary(row)
+            return task_summary(row) | {"evidence": json.loads(row["evidence_json"])}
 
     def cancel(self, project_id: str, job_id: str) -> dict[str, object]:
         with self.db.connect(write=True) as connection:
@@ -251,6 +257,7 @@ class TrainingService:
             "remote_accepted",
             "epoch",
             "metrics_json",
+            "evidence_json",
             "log_tail",
         }
         if not fields.keys() <= allowed:
@@ -262,6 +269,10 @@ class TrainingService:
             )
 
     def dispatch(self, row: sqlite3.Row) -> pb.TrainingJob | None:
+        with self.storage_lock:
+            return self._dispatch(row)
+
+    def _dispatch(self, row: sqlite3.Row) -> pb.TrainingJob | None:
         job_id = row["id"]
         # Version-scoped packages survive completed jobs; cache format is explicit.
         package = self.root / "packages" / f"v2-{row['dataset_id']}.zip"
@@ -378,6 +389,7 @@ class TrainingService:
             remote_accepted=1,
             state="collecting" if remote.state == "succeeded" else remote.state,
             epoch=remote.epoch,
+            evidence_json=json.dumps(evidence(remote), allow_nan=False),
             metrics_json=json.dumps(dict(remote.metrics), allow_nan=False),
             error=remote.error,
             log_tail=remote.log_tail,

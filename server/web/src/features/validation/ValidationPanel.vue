@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runsModels } from '../accounts/session'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NProgress, NSelect, NTable, NTag } from 'naive-ui'
@@ -15,8 +16,12 @@ import {
 } from '../projects/api'
 import ValidationCreateDialog from './ValidationCreateDialog.vue'
 import ValidationImageDialog from './ValidationImageDialog.vue'
+import ThresholdAnalysis from './ThresholdAnalysis.vue'
+import ValidationRuntime from './ValidationRuntime.vue'
+import ValidationClassTable from './ValidationClassTable.vue'
 import ComparisonDialog from './ComparisonDialog.vue'
 import ReviewAddDialog from './ReviewAddDialog.vue'
+import { useReviewReturn, restoreReviewRow } from './reviewReturn'
 import ReviewsPanel from './ReviewsPanel.vue'
 import { finished, percent, validationStates, type ResultCard, type ValidationRun } from './api'
 
@@ -44,13 +49,32 @@ const creating = ref(false),
   modelId = ref(''),
   cancelling = ref(false)
 const openedImage = ref('')
+const thresholdOpen = ref(false)
+const missingReport = ref('')
 const comparing = ref(false),
   addingReview = ref(false),
   reviewMessage = ref('')
+const projectBaseline = ref<ValidationRun | null>(null)
+const baselineError = ref(''),
+  baselineBusy = ref(false)
 const comparisonBase = ref<ValidationRun | null>(null)
 const reviewsView = computed(() => route.query.view === 'reviews')
 const imageIndex = computed(() =>
   cards.value.findIndex((item) => item.image_id === openedImage.value),
+)
+const saved = useReviewReturn((image) =>
+  reviewsView.value
+    ? undefined
+    : {
+        view: 'results',
+        page: page.value,
+        pageSize: pageSize.value,
+        kind: kind.value,
+        category: category.value,
+        imagePage: imagePage.value,
+        imagePageSize: imagePageSize.value,
+        index: cards.value.findIndex((item) => item.image_id === image),
+      },
 )
 const controller = new AbortController()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -62,6 +86,30 @@ const filters = [
   { value: 'false_negative', label: '有漏检' },
   { value: 'all', label: '全部图片' },
 ]
+const selectedClass = computed(() =>
+  selected.value?.report.categories.find((item) => item.id === category.value),
+)
+const scopeName = computed(() =>
+  selectedClass.value ? categoryLabel(selectedClass.value) : '全部类别',
+)
+const issueLabel = computed(() =>
+  kind.value === 'false_positive' ? '误检' : kind.value === 'false_negative' ? '漏检' : '',
+)
+const scopeCounts = computed(() => selectedClass.value ?? selected.value?.report)
+const scopeTargetCount = computed(() =>
+  kind.value === 'false_positive' ? scopeCounts.value?.fp : scopeCounts.value?.fn,
+)
+const visibleCards = computed(() =>
+  cards.value.map((card) => ({ ...card, counts: category.value ? card.category_counts : card })),
+)
+const emptyImageTitle = computed(() => {
+  const run = selected.value
+  if (!run?.completed)
+    return run && finished.has(run.state) ? '没有已完成的图片' : '正在等待首张验证结果'
+  if (run.state === 'succeeded' && !run.report.fp && !run.report.fn && kind.value !== 'all')
+    return '本次验证未发现误检或漏检'
+  return '当前条件下没有图片'
+})
 
 async function loadImages() {
   const run = selected.value
@@ -91,16 +139,16 @@ async function loadImages() {
     if (sequence === imagesSequence) imagesLoading.value = false
   }
 }
-async function select(run: ValidationRun) {
+async function select(run: ValidationRun, restore = false) {
   const sequence = ++selectionSequence
   ++imagesSequence
   selected.value = run
-  imagePage.value = 1
+  imagePage.value = restore && saved?.view === 'results' ? saved.imagePage : 1
   cards.value = []
   imageTotal.value = 0
   openedImage.value = ''
   reviewMessage.value = ''
-  category.value = null
+  category.value = restore && saved?.view === 'results' ? saved.category : null
   error.value = ''
   try {
     const value = await request<ValidationRun>(`${base}/validations/${run.id}`, {
@@ -154,8 +202,16 @@ function schedule() {
 }
 async function filterChanged() {
   openedImage.value = ''
+  reviewMessage.value = ''
   imagePage.value = 1
+  cards.value = []
+  imageTotal.value = 0
   await loadImages()
+}
+function setImageFilter(value: string | null, issue: string) {
+  category.value = value
+  kind.value = issue
+  void filterChanged()
 }
 async function changePage(value: number) {
   page.value = value
@@ -175,15 +231,52 @@ async function navigate(offset: number) {
     if (item) openedImage.value = item.image_id
   }
 }
-function create(run: ValidationRun | null = null) {
+function create(run: ValidationRun | null = null, model = '') {
   comparisonBase.value = null
   retry.value = run
-  modelId.value = ''
+  modelId.value = model
   creating.value = true
 }
-function prepareComparison() {
-  comparisonBase.value = selected.value
+function prepareComparison(reference?: ValidationRun) {
+  comparisonBase.value = reference ?? selected.value
   comparing.value = false
+  retry.value = null
+  modelId.value = reference ? (selected.value?.model_id ?? '') : ''
+  creating.value = true
+}
+async function loadBaseline() {
+  try {
+    const result = await request<{ run: ValidationRun | null }>(`${base}/validation-baseline`, {
+      signal: controller.signal,
+    })
+    projectBaseline.value = result.run
+    baselineError.value = ''
+  } catch (cause) {
+    if (!controller.signal.aborted) baselineError.value = message(cause)
+  }
+}
+async function setBaseline() {
+  if (!selected.value || baselineBusy.value) return
+  baselineBusy.value = true
+  try {
+    const result = await request<{ run: ValidationRun }>(`${base}/validation-baseline`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        run_id: selected.value.id,
+        expected_run_id: projectBaseline.value?.id ?? null,
+      }),
+      signal: controller.signal,
+    })
+    projectBaseline.value = result.run
+    baselineError.value = ''
+  } catch (cause) {
+    if (!controller.signal.aborted) baselineError.value = message(cause)
+  } finally {
+    baselineBusy.value = false
+  }
+}
+function useBaseline(source: ValidationRun | null = projectBaseline.value) {
+  comparisonBase.value = source
   retry.value = null
   modelId.value = ''
   creating.value = true
@@ -194,6 +287,7 @@ function reviewsAdded(result: { added: number; existing: number }) {
 }
 async function created(run: ValidationRun) {
   creating.value = false
+  missingReport.value = ''
   page.value = 1
   await router.replace({ query: {} })
   await select(run)
@@ -217,7 +311,28 @@ async function cancel() {
   }
 }
 onMounted(async () => {
+  if (!reviewsView.value && saved?.view === 'results') {
+    page.value = saved.page
+    pageSize.value = saved.pageSize
+    kind.value = saved.kind
+    imagePageSize.value = saved.imagePageSize
+    try {
+      const run = await request<ValidationRun>(
+        base + '/validations/' + encodeURIComponent(saved.run),
+        { signal: controller.signal },
+      )
+      await select(run, true)
+      await load()
+      await loadBaseline()
+      if (!controller.signal.aborted) await restoreReviewRow(saved)
+    } catch (cause) {
+      if (!controller.signal.aborted) error.value = message(cause)
+    }
+    if (!controller.signal.aborted) schedule()
+    return
+  }
   await load()
+  await loadBaseline()
   if (typeof route.query.task === 'string') {
     try {
       const run = await request<ValidationRun>(
@@ -229,9 +344,30 @@ onMounted(async () => {
       if (!controller.signal.aborted) error.value = message(cause)
     }
   }
+  if (typeof route.query.compareModel === 'string') {
+    const id = route.query.compareModel
+    try {
+      const result = await request<Page<ValidationRun>>(
+        base + '/validations?completed_model=' + encodeURIComponent(id) + '&page_size=1',
+        { signal: controller.signal },
+      )
+      const run = result.items[0]
+      if (run && run.model_id === id) {
+        await select(run)
+        comparing.value = true
+      } else missingReport.value = id
+    } catch (cause) {
+      if (!controller.signal.aborted) error.value = message(cause)
+    }
+  }
   schedule()
-  if (typeof route.query.model === 'string' && !props.project.archived) {
+  if (
+    typeof route.query.model === 'string' &&
+    !(props.project.archived || !runsModels(props.project))
+  ) {
     modelId.value = route.query.model
+    if (projectBaseline.value?.model_id !== modelId.value)
+      comparisonBase.value = projectBaseline.value
     creating.value = true
   }
 })
@@ -245,6 +381,14 @@ onUnmounted(() => {
 
 <template>
   <section class="validation-panel">
+    <NAlert v-if="missingReport" :show-icon="false"
+      >此模型还没有完整的验证报告。<NButton
+        v-if="!(project.archived || !runsModels(project))"
+        text
+        @click="create(null, missingReport)"
+        >验证此模型</NButton
+      ></NAlert
+    >
     <header class="panel-heading">
       <div>
         <h2>模型验证</h2>
@@ -252,7 +396,10 @@ onUnmounted(() => {
       </div>
       <div class="project-header-actions">
         <NButton :loading="loading" @click="load"><RefreshCw :size="14" />刷新</NButton
-        ><NButton type="primary" :disabled="project.archived" @click="create()"
+        ><NButton
+          type="primary"
+          :disabled="project.archived || !runsModels(project)"
+          @click="create()"
           ><Plus :size="15" />创建验证</NButton
         >
       </div>
@@ -263,8 +410,38 @@ onUnmounted(() => {
         >问题复核</RouterLink
       >
     </nav>
-    <ReviewsPanel v-if="reviewsView" :project="project" />
+    <ReviewsPanel v-if="reviewsView" :project="project" @compare="useBaseline" />
     <template v-else>
+      <section class="baseline-card" aria-label="项目评估基准">
+        <div>
+          <h3>项目评估基准</h3>
+          <p v-if="projectBaseline">
+            <strong>{{ projectBaseline.name }}</strong> ·
+            {{ projectBaseline.context.dataset_name }} ·
+            {{
+              projectBaseline.options.split === 'val' ? '验证集 · 日常选模' : '测试集 · 独立验收'
+            }}
+            · 置信度 {{ projectBaseline.options.confidence }} · IoU
+            {{ projectBaseline.options.match_iou }} · {{ projectBaseline.options.image_size }} 像素
+          </p>
+          <p v-else>从一份完整验证结果设定基准，后续模型沿用同一份数据和评估参数。</p>
+          <small
+            >固定基准用于对照，不代表模型已通过验收。验证集用于调参，测试集用于最终独立验收。</small
+          >
+        </div>
+        <div v-if="projectBaseline" class="project-header-actions">
+          <NButton @click="select(projectBaseline)">查看基准</NButton
+          ><NButton
+            type="primary"
+            :disabled="project.archived || !runsModels(project)"
+            @click="useBaseline()"
+            >按基准验证模型</NButton
+          >
+        </div>
+      </section>
+      <NAlert v-if="baselineError" type="warning" :show-icon="false"
+        >{{ baselineError }} <NButton size="tiny" @click="loadBaseline">刷新基准</NButton></NAlert
+      >
       <NAlert v-if="error" type="error" :show-icon="false" role="alert" class="feedback">{{
         error
       }}</NAlert>
@@ -349,16 +526,32 @@ onUnmounted(() => {
           <NButton
             v-if="!finished.has(selected.state)"
             :loading="cancelling"
-            :disabled="selected.cancel_requested"
+            :disabled="selected.cancel_requested || !runsModels(project)"
             @click="cancel"
             ><Square :size="14" />{{ selected.cancel_requested ? '正在取消' : '取消验证' }}</NButton
-          ><NButton v-else :disabled="project.archived" @click="create(selected)"
+          ><NButton
+            v-else
+            :disabled="project.archived || !runsModels(project)"
+            @click="create(selected)"
             >重新创建验证</NButton
+          >
+          <NButton
+            v-if="selected.state === 'succeeded'"
+            :disabled="
+              project.archived || !runsModels(project) || projectBaseline?.id === selected.id
+            "
+            :loading="baselineBusy"
+            @click="setBaseline"
+            >{{ projectBaseline?.id === selected.id ? '当前项目基准' : '设为项目基准' }}</NButton
+          >
+          <NButton v-if="selected.state === 'succeeded'" @click="thresholdOpen = true"
+            >阈值分析</NButton
           >
           <NButton v-if="selected.state === 'succeeded'" @click="comparing = true"
             >对比模型</NButton
           >
         </header>
+        <ValidationRuntime :run="selected" />
         <NAlert v-if="selected.error" type="warning" :show-icon="false" class="feedback">{{
           selected.error
         }}</NAlert>
@@ -407,116 +600,127 @@ onUnmounted(() => {
           指标按本次阈值计算，不等同于训练页的
           mAP。误检：预测未匹配标注；漏检：标注未匹配预测。类别识别错误会同时计入误检和漏检；无可计算样本时显示“—”。
         </p>
-        <details class="validation-class-table" open>
-          <summary>各类别表现</summary>
-          <NTable size="small" :single-line="false"
-            ><thead>
-              <tr>
-                <th>类别</th>
-                <th>正确</th>
-                <th>误检</th>
-                <th>漏检</th>
-                <th>精确率</th>
-                <th>召回率</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in selected.report.categories" :key="item.id">
-                <td>{{ categoryLabel(item) }}</td>
-                <td>{{ item.tp }}</td>
-                <td>{{ item.fp }}</td>
-                <td>{{ item.fn }}</td>
-                <td>{{ percent(item.precision) }}</td>
-                <td>{{ percent(item.recall) }}</td>
-              </tr>
-            </tbody></NTable
-          >
-        </details>
-        <div v-if="selected.state === 'succeeded'" class="review-toolbar">
-          <NButton :disabled="project.archived" @click="addingReview = true"
-            >将筛选问题加入复核</NButton
-          ><span v-if="reviewMessage">{{ reviewMessage }}</span
-          ><RouterLink :to="{ query: { view: 'reviews', run: selected.id } }"
-            >查看本次复核列表</RouterLink
-          >
-        </div>
-        <header class="panel-heading validation-results-heading">
-          <div>
-            <h3>逐图检查</h3>
-            <p>点击图片查看原图、人工标注与模型预测。</p>
-          </div>
-          <div class="validation-filters">
-            <NSelect
-              v-model:value="kind"
-              aria-label="结果筛选"
-              :options="filters"
-              @update:value="filterChanged"
-            /><NSelect
-              v-model:value="category"
-              aria-label="类别筛选"
-              clearable
-              filterable
-              placeholder="全部类别"
-              :options="
-                selected.context.categories.map((item) => ({
-                  value: item.id,
-                  label: categoryLabel(item),
-                }))
-              "
-              @update:value="filterChanged"
-            />
-          </div>
-        </header>
-        <NAlert v-if="imagesError" type="error" :show-icon="false" role="alert"
-          >{{ imagesError }} <NButton size="tiny" @click="loadImages">重试加载图片</NButton></NAlert
-        >
-        <p v-if="imagesLoading" class="muted">正在加载图片…</p>
-        <div v-else-if="!cards.length && !imagesError" class="empty-state">
-          <h3>{{ selected.completed ? '当前条件下没有图片' : '正在等待首张验证结果' }}</h3>
-          <p>
-            {{
-              kind !== 'all'
-                ? '可以切换到全部图片，检查正确检测与无目标样本。'
-                : '图片验证完成后会显示在这里。'
-            }}
-          </p>
-        </div>
-        <div class="validation-grid" :aria-busy="imagesLoading">
-          <button
-            v-for="card in cards"
-            :key="card.image_id"
-            type="button"
-            :disabled="imagesLoading"
-            class="validation-card"
-            :aria-label="`查看 ${card.filename}`"
-            @click="openedImage = card.image_id"
-          >
-            <img
-              :src="imageUrl(project.id, card.image_id, 'thumbnail')"
-              alt=""
-              loading="lazy"
-            /><strong :title="card.filename">{{ card.filename }}</strong>
-            <div>
-              <span>正确 {{ card.tp }}</span
-              ><span :class="{ 'count-fp': card.fp }">误检 {{ card.fp }}</span
-              ><span :class="{ 'count-fn': card.fn }">漏检 {{ card.fn }}</span>
+        <div class="issue-explorer">
+          <ValidationClassTable
+            :run="selected"
+            :category="category"
+            :kind="kind"
+            @inspect="setImageFilter"
+          />
+          <section class="results-pane" aria-label="逐图检查">
+            <header class="results-header">
+              <div>
+                <h3>
+                  {{ issueLabel ? issueLabel + '图片' : kind === 'all' ? '全部图片' : '问题图片' }}
+                </h3>
+                <p role="status">
+                  {{ scopeName
+                  }}<template v-if="!imagesLoading && !imagesError">
+                    ·
+                    <template v-if="issueLabel"
+                      >{{ issueLabel }} {{ scopeTargetCount }} 个目标，涉及
+                    </template>
+                    <template v-else-if="kind === 'problems'"
+                      >误检 {{ scopeCounts?.fp }} 个、漏检 {{ scopeCounts?.fn }} 个，涉及 </template
+                    >{{ imageTotal }} 张图片</template
+                  >
+                </p>
+              </div>
+              <div v-if="selected.state === 'succeeded'" class="review-toolbar">
+                <NButton
+                  size="small"
+                  :disabled="
+                    project.archived ||
+                    !runsModels(project) ||
+                    imagesLoading ||
+                    !!imagesError ||
+                    !imageTotal ||
+                    (scopeCounts?.fp ?? 0) + (scopeCounts?.fn ?? 0) === 0
+                  "
+                  @click="addingReview = true"
+                  >将筛选问题加入复核</NButton
+                >
+                <RouterLink :to="{ query: { view: 'reviews', run: selected.id } }"
+                  >查看本次复核列表</RouterLink
+                >
+              </div>
+            </header>
+            <p v-if="reviewMessage" role="status" class="muted">{{ reviewMessage }}</p>
+            <div class="validation-filters">
+              <NSelect
+                v-model:value="kind"
+                aria-label="结果筛选"
+                :options="filters"
+                @update:value="filterChanged"
+              /><NSelect
+                v-model:value="category"
+                aria-label="类别筛选"
+                clearable
+                filterable
+                placeholder="全部类别"
+                :options="
+                  selected.context.categories.map((item) => ({
+                    value: item.id,
+                    label: categoryLabel(item),
+                  }))
+                "
+                @update:value="filterChanged"
+              />
             </div>
-            <small v-if="card.limit_reached">预测数量达到上限</small>
-          </button>
+            <NAlert v-if="imagesError" type="error" :show-icon="false" role="alert"
+              >{{ imagesError }}
+              <NButton size="tiny" @click="loadImages">重试加载图片</NButton></NAlert
+            >
+            <p v-if="imagesLoading" class="muted">正在加载图片…</p>
+            <div v-else-if="!cards.length && !imagesError" class="empty-state">
+              <h3>{{ emptyImageTitle }}</h3>
+              <NButton
+                v-if="selected.completed && (kind !== 'all' || category)"
+                size="small"
+                @click="setImageFilter(null, 'all')"
+                >查看全部图片</NButton
+              >
+            </div>
+            <div v-if="!imagesError && !imagesLoading" class="validation-grid">
+              <button
+                v-for="card in visibleCards"
+                :key="card.image_id"
+                type="button"
+                :disabled="imagesLoading"
+                class="validation-card"
+                :data-review-row="selected.id + '/' + card.image_id"
+                :aria-label="`查看 ${card.filename}`"
+                @click="openedImage = card.image_id"
+              >
+                <img
+                  :src="imageUrl(project.id, card.image_id, 'thumbnail')"
+                  alt=""
+                  loading="lazy"
+                /><strong :title="card.filename">{{ card.filename }}</strong>
+                <div v-if="card.counts">
+                  <span>正确 {{ card.counts.tp }}</span
+                  ><span :class="{ 'count-fp': card.counts.fp }">误检 {{ card.counts.fp }}</span
+                  ><span :class="{ 'count-fn': card.counts.fn }">漏检 {{ card.counts.fn }}</span>
+                </div>
+                <small v-if="card.limit_reached">预测数量达到上限</small>
+              </button>
+            </div>
+            <PagePagination
+              v-if="imageTotal > imagePageSize || imagePage > 1"
+              :page="imagePage"
+              :total="imageTotal"
+              :page-size="imagePageSize"
+              :busy="imagesLoading"
+              @change="changeImagePage"
+              @size-change="
+                ($event) => {
+                  imagePageSize = $event
+                  changeImagePage(1)
+                }
+              "
+            />
+          </section>
         </div>
-        <PagePagination
-          :page="imagePage"
-          :total="imageTotal"
-          :page-size="imagePageSize"
-          :busy="imagesLoading"
-          @change="changeImagePage"
-          @size-change="
-            ($event) => {
-              imagePageSize = $event
-              changeImagePage(1)
-            }
-          "
-        />
       </section>
     </template>
     <ValidationCreateDialog
@@ -532,18 +736,27 @@ onUnmounted(() => {
       v-if="openedImage && selected"
       :project-id="project.id"
       :run="selected"
-      :editable="!project.archived"
+      :editable="!(project.archived || !runsModels(project))"
       :image-id="openedImage"
+      :kind="kind"
+      :category-id="category"
       :previous="imageIndex > 0 || imagePage > 1"
       :next="(imagePage - 1) * imagePageSize + imageIndex + 1 < imageTotal"
       @close="openedImage = ''"
       @navigate="navigate"
     />
+    <ThresholdAnalysis
+      v-if="thresholdOpen && selected"
+      :project-id="project.id"
+      :run="selected"
+      :editable="!(project.archived || !runsModels(project))"
+      @close="thresholdOpen = false"
+    />
     <ComparisonDialog
       v-if="comparing && selected"
       :project-id="project.id"
       :run="selected"
-      :editable="!project.archived"
+      :editable="!(project.archived || !runsModels(project))"
       @close="comparing = false"
       @prepare="prepareComparison"
     />
@@ -553,6 +766,7 @@ onUnmounted(() => {
       :run-id="selected.id"
       :kind="kind"
       :category="category"
+      :category-label="category ? scopeName : undefined"
       @close="addingReview = false"
       @added="reviewsAdded"
     />
@@ -560,6 +774,29 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.baseline-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 16px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.baseline-card h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.baseline-card p {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.baseline-card small {
+  color: var(--muted);
+}
 .validation-sections {
   display: flex;
   gap: 22px;
@@ -626,25 +863,53 @@ onUnmounted(() => {
 .count-fn {
   color: var(--warning);
 }
-.validation-class-table {
-  margin: 22px 0;
+.issue-explorer {
+  display: grid;
+  grid-template-columns: minmax(270px, 0.85fr) minmax(0, 1.65fr);
+  align-items: start;
+  gap: 16px;
+  margin-top: 18px;
 }
-.validation-class-table summary {
-  cursor: pointer;
-  font-weight: 600;
-  margin-bottom: 12px;
+.results-pane {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 14px;
+  background: var(--surface);
 }
-.validation-results-heading {
-  margin-top: 26px;
+.results-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+.results-header h3 {
+  margin: 0;
+}
+.results-header p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
 }
 .validation-filters {
-  display: flex;
-  gap: 12px;
-  width: 410px;
+  display: grid;
+  grid-template-columns: minmax(110px, 0.7fr) minmax(150px, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+.results-pane .review-toolbar {
+  margin: 0;
+  align-items: flex-end;
+  gap: 4px;
+  flex-direction: column;
+}
+.review-toolbar a {
+  color: var(--accent);
+  font-size: 13px;
 }
 .validation-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
   gap: 16px;
 }
 .validation-card {
@@ -663,7 +928,7 @@ onUnmounted(() => {
 }
 .validation-card img {
   width: 100%;
-  height: 150px;
+  height: 120px;
   display: block;
   object-fit: contain;
   background: var(--surface-variant);

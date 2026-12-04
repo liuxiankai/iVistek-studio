@@ -16,6 +16,14 @@ from .repository import require_project
 
 logger = logging.getLogger(__name__)
 TERMINAL = "('succeeded','failed','cancelled','interrupted')"
+PROJECT_JOBS = (
+    ("imports", "('completed','cancelled','failed')", "图片或视频导入"),
+    ("training_tasks", TERMINAL, "模型训练"),
+    ("validation_runs", TERMINAL, "模型验证"),
+    ("model_exports", TERMINAL, "模型导出"),
+    ("ai_jobs", "('succeeded','partial','failed','cancelled')", "AI 辅助标注"),
+    ("project_transfers", "('succeeded','failed','cancelled','expired')", "项目导入或导出"),
+)
 
 
 class DeleteProjectInput(Input):
@@ -41,18 +49,7 @@ class ProjectDeletion:
             project = require_project(connection, project_id)
             if project["name"] != name:
                 raise BusinessError(409, "项目名称不匹配，请输入完整项目名称；名称变化时请刷新")
-            for table, states, label in (
-                ("imports", "('completed','cancelled','failed')", "图片或视频导入"),
-                ("training_tasks", TERMINAL, "模型训练"),
-                ("validation_runs", TERMINAL, "模型验证"),
-                ("model_exports", TERMINAL, "模型导出"),
-                ("ai_jobs", "('succeeded','partial','failed','cancelled')", "AI 辅助标注"),
-                (
-                    "project_transfers",
-                    "('succeeded','failed','cancelled','expired')",
-                    "项目导入或导出",
-                ),
-            ):
+            for table, states, label in PROJECT_JOBS:
                 if connection.execute(
                     f"SELECT 1 FROM {table} WHERE project_id=? AND state NOT IN {states} LIMIT 1",
                     (project_id,),

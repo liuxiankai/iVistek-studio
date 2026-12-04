@@ -6,6 +6,7 @@ test('project navigation groups pages, preserves old URLs and separates settings
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
+    if (path === '/api/account/spaces/default/members') return route.fulfill({ json: { items: [], invites: [] } })
     if (path === `/api/projects/${id}`) return route.fulfill({ json: {
       id, name: '导航验收项目', task: 'detect', description: '', archived: false,
       image_count: 0, category_count: 0, created_at: '2026-11-26', updated_at: '2026-11-26',

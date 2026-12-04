@@ -409,7 +409,7 @@ def test_failed_download_does_not_publish_model(training, monkeypatch):
 )
 def test_real_training_roundtrip(training):
     platform, remote, project, version = training
-    values = options(version).model_copy(update={"device": "auto"})
+    values = options(version).model_copy(update={"device": "auto", "epochs": 2})
     if weights := os.environ.get("IVISTEK_TEST_WEIGHTS"):
         # A locally generated test checkpoint exercises the existing-model path without a download.
         seed = platform.create(project.id, options(version))
@@ -431,5 +431,10 @@ def test_real_training_roundtrip(training):
         assert result["state"] == "succeeded", result
         assert platform.model_file(project.id, task["id"]).stat().st_size > 10000
         assert "metrics/mAP50(B)" in result["metrics"]
+        assert [item["epoch"] for item in result["evidence"]["history"]] == [1, 2]
+        assert result["evidence"]["best_epoch"] in {1, 2}
+        assert result["evidence"]["final_evaluated"]
+        assert result["evidence"]["runtime"]["device"]
+        assert "train/box_loss" in result["evidence"]["history"][0]["metrics"]
     finally:
         remote.close()

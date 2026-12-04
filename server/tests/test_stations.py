@@ -11,7 +11,7 @@ from uuid import uuid4
 import grpc
 import psutil
 import pytest
-from conftest import free_port
+from conftest import free_port, owner_client
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from ivistek_contracts.v1 import station_pb2 as pb
@@ -379,7 +379,7 @@ def test_gateway_auth_and_http_redaction(node):
             for role in ("trainer", "inference")
         },
     )
-    with TestClient(create_app(config)) as client, connect(node.endpoint) as channel:
+    with owner_client(create_app(config)) as client, connect(node.endpoint) as channel:
         stub = StationGatewayStub(channel)
         identity = pb.StationIdentity(
             station_id="camera-test", registration_key="c" * 64, boot_id=uuid4().hex

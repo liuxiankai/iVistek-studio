@@ -6,6 +6,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Undo2,
   Redo2,
   Save,
@@ -21,6 +23,7 @@ import {
   Image as ImageIcon,
 } from '@lucide/vue'
 import { message, request } from '../../lib/http'
+import { platformAdmin, managesProject, runsModels } from '../accounts/session'
 import AppDialog from '../../components/AppDialog.vue'
 import PagePagination from '../../components/PagePagination.vue'
 import {
@@ -52,7 +55,11 @@ const deletingImage = ref<WorkbenchImage | null>(null),
   deletingBusy = ref(false),
   deleteError = ref('')
 const reviewRun = typeof route.query.review === 'string' ? route.query.review : ''
+const newIssuesBaseline =
+  typeof route.query.new_issues_baseline === 'string' ? route.query.new_issues_baseline : undefined
 type WorkbenchImage = DataImage & { review?: ReviewImage['review'] }
+const clearDialog = ref(false),
+  clearBusy = ref(false)
 const reviewBusy = ref(false)
 const aiAssisting = ref(false)
 const aiUpdated = ref(false)
@@ -69,9 +76,10 @@ const current = ref<WorkbenchImage | null>(null),
       ? String(route.query.state)
       : '',
   )
+const filesCollapsed = ref(false)
 const imageList = ref<HTMLDivElement>()
 watch(
-  [() => current.value?.id, images, imageList],
+  [() => current.value?.id, images, imageList, filesCollapsed],
   () => {
     const list = imageList.value
     const active = list?.querySelector<HTMLElement>('.annotation-file[aria-current="true"]')
@@ -132,7 +140,10 @@ const {
 } = session
 const readonly = computed(
   () =>
+    clearDialog.value ||
+    clearBusy.value ||
     !!project.value?.archived ||
+    project.value?.access_role === 'viewer' ||
     busy.value ||
     loading.value ||
     recovery.value ||
@@ -269,6 +280,7 @@ async function refreshQuality() {
   }
 }
 async function flush() {
+  if (clearDialog.value || clearBusy.value) return false
   if (inheriting.value) return false
   if (deletingImage.value || deletingBusy.value) return false
   if (assisting.value || aiAssisting.value) return false
@@ -347,7 +359,10 @@ async function list(
     if (reviewRun) {
       query.set('run_id', reviewRun)
       query.set('status', 'all')
-      if (initial && typeof route.query.image === 'string') query.set('focus', route.query.image)
+      if (newIssuesBaseline) query.set('new_issues_baseline', newIssuesBaseline)
+      if (preferred) query.set('focus', preferred)
+      else if (initial && typeof route.query.image === 'string')
+        query.set('focus', route.query.image)
     }
     const result = await request<Page<WorkbenchImage>>(
       `${projectPath(projectId)}/${reviewRun ? 'reviews' : 'images'}?${query}`,
@@ -383,6 +398,7 @@ async function list(
   }
 }
 async function confirmImageDeletion() {
+  if (!managesProject(project.value)) return
   if (readonly.value || interaction.value || conflict.value || !current.value) return
   const image = current.value
   if (!(await flush()) || readonly.value || current.value?.id !== image.id) return
@@ -543,11 +559,64 @@ function changeCategory(value: string) {
       ),
     )
 }
+async function clearCurrent() {
+  if (
+    clearBusy.value ||
+    project.value?.archived ||
+    !current.value ||
+    conflict.value ||
+    recovery.value
+  )
+    return
+  clearBusy.value = true
+  try {
+    session.edit({ state: 'unannotated', objects: [] })
+    selected.value = ''
+    if (await session.save()) {
+      clearDialog.value = false
+      notices.success('已清空标注，可通过撤销恢复')
+    }
+  } finally {
+    clearBusy.value = false
+  }
+}
 async function finish(state: AnnotationState) {
   if (readonly.value || interaction.value) return
   if ((state === 'empty' || state === 'unannotated') && draft.value.objects.length) return
   session.edit({ state, objects: draft.value.objects })
   await session.save()
+}
+async function nextPendingReview() {
+  if (!reviewRun || !current.value || busy.value) return
+  const index = images.value.findIndex((image) => image.id === current.value?.id)
+  const next = images.value.slice(index + 1).find((image) => image.review?.status === 'pending')
+  if (next) {
+    await open(next)
+    return
+  }
+  const origin = current.value.id
+  busy.value = true
+  let target: WorkbenchImage | undefined
+  try {
+    const query = new URLSearchParams({
+      run_id: reviewRun,
+      status: 'pending',
+      page: '1',
+      page_size: '1',
+      search: search.value,
+    })
+    if (newIssuesBaseline) query.set('new_issues_baseline', newIssuesBaseline)
+    const remaining = await request<Page<WorkbenchImage>>(
+      `${projectPath(projectId)}/reviews?${query}`,
+    )
+    target = remaining.items[0]
+    if (!target && !disposed) notices.success('当前范围内的待复核图片已处理完')
+  } catch (cause) {
+    if (!disposed) failure.value = message(cause)
+  } finally {
+    busy.value = false
+  }
+  if (!disposed && current.value?.id === origin && target) await list(1, false, target.id)
 }
 async function adjacent(direction: -1 | 1) {
   if (busy.value || interaction.value) return
@@ -625,6 +694,29 @@ function key(event: KeyboardEvent) {
     if (item) changeCategory(item.id)
   }
 }
+const reviewOrigin =
+  typeof window.history.state?.back === 'string'
+    ? router.resolve(window.history.state.back)
+    : undefined
+const fromValidation = reviewOrigin?.path === `/projects/${projectId}/validation`
+const returnLabel = reviewRun
+  ? fromValidation && reviewOrigin?.query.view !== 'reviews'
+    ? '返回验证结果'
+    : '返回问题复核'
+  : '返回图片数据'
+function returnToList() {
+  if (!reviewRun) {
+    void router.push(`/projects/${projectId}/images`)
+    return
+  }
+  const path = `/projects/${projectId}/validation`
+  if (fromValidation) router.back()
+  else
+    void router.push({
+      path,
+      query: { view: 'reviews', run: reviewRun, new_issues_baseline: newIssuesBaseline },
+    })
+}
 onBeforeRouteLeave(flush)
 onBeforeRouteUpdate(flush)
 onMounted(() => {
@@ -641,18 +733,10 @@ onUnmounted(() => {
     <header class="annotation-header">
       <NButton
         quaternary
-        :aria-label="reviewRun ? '返回问题复核' : '返回图片数据'"
+        :aria-label="returnLabel"
+        :title="returnLabel"
         :disabled="busy || interaction || reviewBusy"
-        @click="
-          router.push(
-            reviewRun
-              ? {
-                  path: `/projects/${projectId}/validation`,
-                  query: { view: 'reviews', run: reviewRun },
-                }
-              : `/projects/${projectId}/images`,
-          )
-        "
+        @click="returnToList"
         ><ArrowLeft :size="18"
       /></NButton>
       <div class="annotation-heading">
@@ -691,7 +775,10 @@ onUnmounted(() => {
         @click="session.save"
         ><Save :size="15" />保存</NButton
       >
-      <NButton :disabled="readonly || interaction || !current || conflict" @click="assist"
+      <NButton
+        v-if="platformAdmin"
+        :disabled="readonly || interaction || !current || conflict"
+        @click="assist"
         ><ScanSearch :size="15" />辅助标注</NButton
       >
       <NButton
@@ -706,10 +793,16 @@ onUnmounted(() => {
         @click="inheritPrevious"
         ><Copy :size="15" />沿用上一张 <kbd>R</kbd></NButton
       >
-      <NButton :disabled="readonly || interaction || !current || conflict" @click="openAI"
+      <NButton
+        v-if="platformAdmin"
+        :disabled="readonly || interaction || !current || conflict"
+        @click="openAI"
         >AI 样例标注</NButton
       >
-      <NButton :disabled="readonly || interaction || !chosen || conflict" @click="referenceFromBox"
+      <NButton
+        v-if="platformAdmin"
+        :disabled="readonly || interaction || !chosen || conflict"
+        @click="referenceFromBox"
         >选中框设为样例</NButton
       >
     </header>
@@ -737,8 +830,13 @@ onUnmounted(() => {
       :project-id="projectId"
       :image="reviewImage"
       :revision="session.revision.value"
-      :readonly="readonly || interaction"
+      :readonly="readonly || interaction || !runsModels(project)"
       :prepare="prepareReview"
+      :source-category="
+        typeof route.query.sourceCategory === 'string' ? route.query.sourceCategory : undefined
+      "
+      :empty-draft="!draft.objects.length"
+      @next="nextPendingReview"
       @busy="reviewBusy = $event"
       @updated="reviewUpdated"
       @reload="initialize"
@@ -757,7 +855,9 @@ onUnmounted(() => {
         error ||
         (recovery ? '发现上次未保存的本地草稿。请选择恢复，或导出后载入服务端版本。' : localWarning)
       }}
-      <NButton v-if="recovery && !conflict && !project?.archived" @click="session.resume"
+      <NButton
+        v-if="recovery && !conflict && !project?.archived && project?.access_role !== 'viewer'"
+        @click="session.resume"
         >恢复草稿</NButton
       >
       <NButton v-if="error && !conflict" :disabled="saving || recovery" @click="session.save"
@@ -770,11 +870,29 @@ onUnmounted(() => {
         >导出草稿并载入已保存版本</NButton
       >
     </NAlert>
-    <div class="annotation-columns">
+    <div class="annotation-columns" :class="{ 'files-collapsed': filesCollapsed }">
       <aside class="annotation-files">
         <div class="annotation-side-title">
-          <h2>{{ reviewRun ? '本次复核图片' : '图片列表' }}</h2>
+          <h2>
+            {{
+              newIssuesBaseline && reviewRun
+                ? '新增问题图片'
+                : reviewRun
+                  ? '本次复核图片'
+                  : '图片列表'
+            }}
+          </h2>
           <span class="annotation-count">{{ total.toLocaleString() }} 张</span>
+          <NButton
+            quaternary
+            circle
+            size="small"
+            :aria-label="filesCollapsed ? '展开图片列表' : '收起图片列表'"
+            :title="filesCollapsed ? '展开图片列表' : '收起图片列表'"
+            :aria-expanded="!filesCollapsed"
+            @click="filesCollapsed = !filesCollapsed"
+            ><component :is="filesCollapsed ? PanelLeftOpen : PanelLeftClose" :size="16"
+          /></NButton>
         </div>
         <form @submit.prevent="list()">
           <NInput
@@ -965,7 +1083,7 @@ onUnmounted(() => {
             </div>
             <p v-if="!visibleCategories.length" class="annotation-section-note">没有匹配的类别。</p>
           </div>
-          <div class="annotation-category-actions">
+          <div v-if="managesProject(project)" class="annotation-category-actions">
             <NButton
               size="small"
               :type="!categories.length ? 'primary' : 'default'"
@@ -1039,6 +1157,11 @@ onUnmounted(() => {
           <p class="annotation-section-note">确认没有待识别目标时，标记为无目标。</p>
           <div class="annotation-state-actions">
             <NButton
+              :disabled="readonly || interaction || conflict || !draft.objects.length"
+              @click="clearDialog = true"
+              >清空当前图片标注</NButton
+            >
+            <NButton
               :disabled="readonly || interaction || !current || !!draft.objects.length"
               aria-label="标记为无目标"
               aria-keyshortcuts="N"
@@ -1052,6 +1175,7 @@ onUnmounted(() => {
               >重置为未标注</NButton
             >
             <NButton
+              v-if="managesProject(project)"
               type="error"
               secondary
               :disabled="readonly || interaction || conflict"
@@ -1063,22 +1187,20 @@ onUnmounted(() => {
             >
           </div>
         </section>
-        <section v-if="current" class="annotation-inspector-section annotation-image-details">
-          <div class="annotation-side-title">
-            <h2>
-              <Film v-if="current.source_video" :size="14" /><ImageIcon v-else :size="14" />{{
-                current.source_video ? '视频来源' : '图片信息'
-              }}
-            </h2>
-            <span>{{ current.width }} × {{ current.height }}</span>
-          </div>
+        <details v-if="current" class="annotation-inspector-section annotation-image-details">
+          <summary>
+            <Film v-if="current.source_video" :size="14" /><ImageIcon v-else :size="14" />{{
+              current.source_video ? '视频来源' : '图片信息'
+            }}
+          </summary>
+          <p>{{ current.width }} × {{ current.height }} 像素</p>
           <p :title="current.source_video || current.filename">
             {{ current.source_video || current.filename }}
           </p>
           <div v-if="current.timestamp_seconds != null" class="annotation-frame-time">
             <span>视频时间</span><strong>{{ frameTime(current.timestamp_seconds) }}</strong>
           </div>
-        </section>
+        </details>
         <div v-if="quality" class="annotation-progress">
           <div class="annotation-side-title">
             <strong>项目进度</strong><span>{{ progress }}%</span>
@@ -1110,6 +1232,27 @@ onUnmounted(() => {
       @saved="categorySaved"
     />
     <AppDialog
+      v-if="clearDialog"
+      title="清空当前图片标注"
+      :busy="clearBusy"
+      @close="clearDialog = false"
+    >
+      <div class="dialog-body">
+        <p>清空当前图片的全部目标框并恢复为未标注。历史数据集不变，本次工作台内可撤销。</p>
+        <NAlert v-if="error" type="error">{{ error }}</NAlert>
+      </div>
+      <div class="dialog-footer">
+        <NButton :disabled="clearBusy" @click="clearDialog = false">取消</NButton
+        ><NButton
+          type="primary"
+          :disabled="clearBusy || conflict"
+          :loading="clearBusy"
+          @click="clearCurrent"
+          >确认清空</NButton
+        >
+      </div>
+    </AppDialog>
+    <AppDialog
       v-if="deletingImage"
       title="删除当前图片"
       :busy="deletingBusy"
@@ -1118,7 +1261,7 @@ onUnmounted(() => {
       <div class="dialog-body">
         <p>确定从项目移除「{{ deletingImage.filename }}」？</p>
         <p class="muted">
-          已有标注需先清空目标并保存；无目标图片需重置为未标注。被数据集版本或其他记录引用的图片不能删除。删除后自动打开相邻图片。
+          图片及标注一起移入回收站，可恢复；历史数据集和验证报告保留。移除后打开相邻图片，暂不释放空间。
         </p>
         <p class="muted">图片仅从项目中移除，暂不释放存储空间，不影响电脑上的源文件。</p>
         <NAlert v-if="deleteError" type="error" :show-icon="false" role="alert">{{

@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x19ivistek/v1/training.proto\x12\nivistek.v1\"\x0f\n\rTrainingEmpty\"J\n\x0cTrainingInfo\x12\x11\n\tinstalled\x18\x01 \x01(\x08\x12\x16\n\x0e\x65ngine_version\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\x19\n\x07\x42lobKey\x12\x0e\n\x06sha256\x18\x01 \x01(\t\"\x1e\n\x0c\x42lobPresence\x12\x0e\n\x06\x65xists\x18\x01 \x01(\x08\"7\n\tBlobChunk\x12\x0e\n\x06sha256\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\"\x14\n\x06JobKey\x12\n\n\x02id\x18\x01 \x01(\t\"Y\n\x0eOnnxExportSpec\x12\n\n\x02id\x18\x01 \x01(\t\x12\x16\n\x0eweights_sha256\x18\x02 \x01(\t\x12\x12\n\nimage_size\x18\x03 \x01(\r\x12\x0f\n\x07\x64ynamic\x18\x04 \x01(\x08\"\x91\x02\n\x0cTrainingSpec\x12\n\n\x02id\x18\x01 \x01(\t\x12\x16\n\x0e\x64\x61taset_sha256\x18\x02 \x01(\t\x12\x0e\n\x06preset\x18\x03 \x01(\t\x12\x16\n\x0eweights_sha256\x18\x04 \x01(\t\x12\x0e\n\x06\x65pochs\x18\x05 \x01(\r\x12\x12\n\nimage_size\x18\x06 \x01(\r\x12\r\n\x05\x62\x61tch\x18\x07 \x01(\r\x12\x0e\n\x06\x64\x65vice\x18\x08 \x01(\t\x12\x0c\n\x04seed\x18\t \x01(\r\x12\x14\n\x07workers\x18\n \x01(\rH\x00\x88\x01\x01\x12\x10\n\x03\x61mp\x18\x0b \x01(\x08H\x01\x88\x01\x01\x12\x18\n\x0bimage_cache\x18\x0c \x01(\tH\x02\x88\x01\x01\x42\n\n\x08_workersB\x06\n\x04_ampB\x0e\n\x0c_image_cache\"\xff\x01\n\x0bTrainingJob\x12\n\n\x02id\x18\x01 \x01(\t\x12\r\n\x05state\x18\x02 \x01(\t\x12\r\n\x05\x65poch\x18\x03 \x01(\r\x12\x0e\n\x06\x65pochs\x18\x04 \x01(\r\x12\x35\n\x07metrics\x18\x05 \x03(\x0b\x32$.ivistek.v1.TrainingJob.MetricsEntry\x12\r\n\x05\x65rror\x18\x06 \x01(\t\x12\x10\n\x08log_tail\x18\x07 \x01(\t\x12\x17\n\x0f\x61rtifact_sha256\x18\x08 \x01(\t\x12\x15\n\rartifact_size\x18\t \x01(\x04\x1a.\n\x0cMetricsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x01:\x02\x38\x01\x32\xdf\x03\n\x08Training\x12;\n\x04Info\x12\x19.ivistek.v1.TrainingEmpty\x1a\x18.ivistek.v1.TrainingInfo\x12\x38\n\x07HasBlob\x12\x13.ivistek.v1.BlobKey\x1a\x18.ivistek.v1.BlobPresence\x12\x36\n\x06Upload\x12\x15.ivistek.v1.BlobChunk\x1a\x13.ivistek.v1.BlobKey(\x01\x12;\n\x06Submit\x12\x18.ivistek.v1.TrainingSpec\x1a\x17.ivistek.v1.TrainingJob\x12\x43\n\x0cSubmitExport\x12\x1a.ivistek.v1.OnnxExportSpec\x1a\x17.ivistek.v1.TrainingJob\x12\x32\n\x03Get\x12\x12.ivistek.v1.JobKey\x1a\x17.ivistek.v1.TrainingJob\x12\x35\n\x06\x43\x61ncel\x12\x12.ivistek.v1.JobKey\x1a\x17.ivistek.v1.TrainingJob\x12\x37\n\x08\x44ownload\x12\x12.ivistek.v1.JobKey\x1a\x15.ivistek.v1.BlobChunk0\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x19ivistek/v1/training.proto\x12\nivistek.v1\")\n\x16TrainingStorageRequest\x12\x0f\n\x07job_ids\x18\x01 \x03(\t\"\xa9\x01\n\x13TrainingStorageItem\x12\x0c\n\x04kind\x18\x01 \x01(\t\x12\x0b\n\x03key\x18\x02 \x01(\t\x12\x0f\n\x07job_ids\x18\x03 \x03(\t\x12\r\n\x05\x62ytes\x18\x04 \x01(\x04\x12\x10\n\x08\x63omplete\x18\x05 \x01(\x08\x12\x11\n\tcleanable\x18\x06 \x01(\x08\x12\x0e\n\x06reason\x18\x07 \x01(\t\x12\x13\n\x0b\x66ingerprint\x18\x08 \x01(\t\x12\r\n\x05state\x18\t \x01(\t\"F\n\x14TrainingStorageReply\x12.\n\x05items\x18\x01 \x03(\x0b\x32\x1f.ivistek.v1.TrainingStorageItem\"Z\n\x14TrainingStorageClean\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04kind\x18\x02 \x01(\t\x12\x0b\n\x03key\x18\x03 \x01(\t\x12\x13\n\x0b\x66ingerprint\x18\x04 \x01(\t\"b\n\x15TrainingStorageResult\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x16\n\x0ereleased_bytes\x18\x02 \x01(\x04\x12\r\n\x05state\x18\x03 \x01(\t\x12\x0e\n\x06reason\x18\x04 \x01(\t\"\x0f\n\rTrainingEmpty\"J\n\x0cTrainingInfo\x12\x11\n\tinstalled\x18\x01 \x01(\x08\x12\x16\n\x0e\x65ngine_version\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\x19\n\x07\x42lobKey\x12\x0e\n\x06sha256\x18\x01 \x01(\t\"\x1e\n\x0c\x42lobPresence\x12\x0e\n\x06\x65xists\x18\x01 \x01(\x08\"7\n\tBlobChunk\x12\x0e\n\x06sha256\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\"\x14\n\x06JobKey\x12\n\n\x02id\x18\x01 \x01(\t\"Y\n\x0eOnnxExportSpec\x12\n\n\x02id\x18\x01 \x01(\t\x12\x16\n\x0eweights_sha256\x18\x02 \x01(\t\x12\x12\n\nimage_size\x18\x03 \x01(\r\x12\x0f\n\x07\x64ynamic\x18\x04 \x01(\x08\"\x91\x02\n\x0cTrainingSpec\x12\n\n\x02id\x18\x01 \x01(\t\x12\x16\n\x0e\x64\x61taset_sha256\x18\x02 \x01(\t\x12\x0e\n\x06preset\x18\x03 \x01(\t\x12\x16\n\x0eweights_sha256\x18\x04 \x01(\t\x12\x0e\n\x06\x65pochs\x18\x05 \x01(\r\x12\x12\n\nimage_size\x18\x06 \x01(\r\x12\r\n\x05\x62\x61tch\x18\x07 \x01(\r\x12\x0e\n\x06\x64\x65vice\x18\x08 \x01(\t\x12\x0c\n\x04seed\x18\t \x01(\r\x12\x14\n\x07workers\x18\n \x01(\rH\x00\x88\x01\x01\x12\x10\n\x03\x61mp\x18\x0b \x01(\x08H\x01\x88\x01\x01\x12\x18\n\x0bimage_cache\x18\x0c \x01(\tH\x02\x88\x01\x01\x42\n\n\x08_workersB\x06\n\x04_ampB\x0e\n\x0c_image_cache\"\xbf\x03\n\x0bTrainingJob\x12\n\n\x02id\x18\x01 \x01(\t\x12\r\n\x05state\x18\x02 \x01(\t\x12\r\n\x05\x65poch\x18\x03 \x01(\r\x12\x0e\n\x06\x65pochs\x18\x04 \x01(\r\x12\x35\n\x07metrics\x18\x05 \x03(\x0b\x32$.ivistek.v1.TrainingJob.MetricsEntry\x12\r\n\x05\x65rror\x18\x06 \x01(\t\x12\x10\n\x08log_tail\x18\x07 \x01(\t\x12\x17\n\x0f\x61rtifact_sha256\x18\x08 \x01(\t\x12\x15\n\rartifact_size\x18\t \x01(\x04\x12*\n\x07history\x18\n \x03(\x0b\x32\x19.ivistek.v1.TrainingEpoch\x12\x12\n\nbest_epoch\x18\x0b \x01(\r\x12\x35\n\x07runtime\x18\x0c \x03(\x0b\x32$.ivistek.v1.TrainingJob.RuntimeEntry\x12\x17\n\x0f\x66inal_evaluated\x18\r \x01(\x08\x1a.\n\x0cMetricsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x01:\x02\x38\x01\x1a.\n\x0cRuntimeEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\xa0\x01\n\rTrainingEpoch\x12\r\n\x05\x65poch\x18\x01 \x01(\r\x12\x37\n\x07metrics\x18\x02 \x03(\x0b\x32&.ivistek.v1.TrainingEpoch.MetricsEntry\x12\x17\n\x0f\x65lapsed_seconds\x18\x03 \x01(\x01\x1a.\n\x0cMetricsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x01:\x02\x38\x01\x32\x8c\x05\n\x08Training\x12;\n\x04Info\x12\x19.ivistek.v1.TrainingEmpty\x1a\x18.ivistek.v1.TrainingInfo\x12\x38\n\x07HasBlob\x12\x13.ivistek.v1.BlobKey\x1a\x18.ivistek.v1.BlobPresence\x12\x36\n\x06Upload\x12\x15.ivistek.v1.BlobChunk\x1a\x13.ivistek.v1.BlobKey(\x01\x12;\n\x06Submit\x12\x18.ivistek.v1.TrainingSpec\x1a\x17.ivistek.v1.TrainingJob\x12\x43\n\x0cSubmitExport\x12\x1a.ivistek.v1.OnnxExportSpec\x1a\x17.ivistek.v1.TrainingJob\x12\x32\n\x03Get\x12\x12.ivistek.v1.JobKey\x1a\x17.ivistek.v1.TrainingJob\x12\x35\n\x06\x43\x61ncel\x12\x12.ivistek.v1.JobKey\x1a\x17.ivistek.v1.TrainingJob\x12\x37\n\x08\x44ownload\x12\x12.ivistek.v1.JobKey\x1a\x15.ivistek.v1.BlobChunk0\x01\x12V\n\x0eInspectStorage\x12\".ivistek.v1.TrainingStorageRequest\x1a .ivistek.v1.TrainingStorageReply\x12S\n\x0c\x43leanStorage\x12 .ivistek.v1.TrainingStorageClean\x1a!.ivistek.v1.TrainingStorageResultb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,26 +33,46 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_TRAININGJOB_METRICSENTRY']._loaded_options = None
   _globals['_TRAININGJOB_METRICSENTRY']._serialized_options = b'8\001'
-  _globals['_TRAININGEMPTY']._serialized_start=41
-  _globals['_TRAININGEMPTY']._serialized_end=56
-  _globals['_TRAININGINFO']._serialized_start=58
-  _globals['_TRAININGINFO']._serialized_end=132
-  _globals['_BLOBKEY']._serialized_start=134
-  _globals['_BLOBKEY']._serialized_end=159
-  _globals['_BLOBPRESENCE']._serialized_start=161
-  _globals['_BLOBPRESENCE']._serialized_end=191
-  _globals['_BLOBCHUNK']._serialized_start=193
-  _globals['_BLOBCHUNK']._serialized_end=248
-  _globals['_JOBKEY']._serialized_start=250
-  _globals['_JOBKEY']._serialized_end=270
-  _globals['_ONNXEXPORTSPEC']._serialized_start=272
-  _globals['_ONNXEXPORTSPEC']._serialized_end=361
-  _globals['_TRAININGSPEC']._serialized_start=364
-  _globals['_TRAININGSPEC']._serialized_end=637
-  _globals['_TRAININGJOB']._serialized_start=640
-  _globals['_TRAININGJOB']._serialized_end=895
-  _globals['_TRAININGJOB_METRICSENTRY']._serialized_start=849
-  _globals['_TRAININGJOB_METRICSENTRY']._serialized_end=895
-  _globals['_TRAINING']._serialized_start=898
-  _globals['_TRAINING']._serialized_end=1377
+  _globals['_TRAININGJOB_RUNTIMEENTRY']._loaded_options = None
+  _globals['_TRAININGJOB_RUNTIMEENTRY']._serialized_options = b'8\001'
+  _globals['_TRAININGEPOCH_METRICSENTRY']._loaded_options = None
+  _globals['_TRAININGEPOCH_METRICSENTRY']._serialized_options = b'8\001'
+  _globals['_TRAININGSTORAGEREQUEST']._serialized_start=41
+  _globals['_TRAININGSTORAGEREQUEST']._serialized_end=82
+  _globals['_TRAININGSTORAGEITEM']._serialized_start=85
+  _globals['_TRAININGSTORAGEITEM']._serialized_end=254
+  _globals['_TRAININGSTORAGEREPLY']._serialized_start=256
+  _globals['_TRAININGSTORAGEREPLY']._serialized_end=326
+  _globals['_TRAININGSTORAGECLEAN']._serialized_start=328
+  _globals['_TRAININGSTORAGECLEAN']._serialized_end=418
+  _globals['_TRAININGSTORAGERESULT']._serialized_start=420
+  _globals['_TRAININGSTORAGERESULT']._serialized_end=518
+  _globals['_TRAININGEMPTY']._serialized_start=520
+  _globals['_TRAININGEMPTY']._serialized_end=535
+  _globals['_TRAININGINFO']._serialized_start=537
+  _globals['_TRAININGINFO']._serialized_end=611
+  _globals['_BLOBKEY']._serialized_start=613
+  _globals['_BLOBKEY']._serialized_end=638
+  _globals['_BLOBPRESENCE']._serialized_start=640
+  _globals['_BLOBPRESENCE']._serialized_end=670
+  _globals['_BLOBCHUNK']._serialized_start=672
+  _globals['_BLOBCHUNK']._serialized_end=727
+  _globals['_JOBKEY']._serialized_start=729
+  _globals['_JOBKEY']._serialized_end=749
+  _globals['_ONNXEXPORTSPEC']._serialized_start=751
+  _globals['_ONNXEXPORTSPEC']._serialized_end=840
+  _globals['_TRAININGSPEC']._serialized_start=843
+  _globals['_TRAININGSPEC']._serialized_end=1116
+  _globals['_TRAININGJOB']._serialized_start=1119
+  _globals['_TRAININGJOB']._serialized_end=1566
+  _globals['_TRAININGJOB_METRICSENTRY']._serialized_start=1472
+  _globals['_TRAININGJOB_METRICSENTRY']._serialized_end=1518
+  _globals['_TRAININGJOB_RUNTIMEENTRY']._serialized_start=1520
+  _globals['_TRAININGJOB_RUNTIMEENTRY']._serialized_end=1566
+  _globals['_TRAININGEPOCH']._serialized_start=1569
+  _globals['_TRAININGEPOCH']._serialized_end=1729
+  _globals['_TRAININGEPOCH_METRICSENTRY']._serialized_start=1472
+  _globals['_TRAININGEPOCH_METRICSENTRY']._serialized_end=1518
+  _globals['_TRAINING']._serialized_start=1732
+  _globals['_TRAINING']._serialized_end=2384
 # @@protoc_insertion_point(module_scope)

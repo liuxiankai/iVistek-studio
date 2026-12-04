@@ -8,8 +8,7 @@ from uuid import uuid4
 
 import av
 import pytest
-from conftest import free_port
-from fastapi.testclient import TestClient
+from conftest import free_port, owner_client
 from ivistek_platform.app import create_app
 from ivistek_platform.modules.data.service import DataService
 from ivistek_platform.modules.data.video import VideoOptions
@@ -391,7 +390,7 @@ def test_http_video_upload_validation_and_end_to_end(tmp_path, monkeypatch):
             for role in ("platform", "trainer", "inference")
         },
     )
-    with TestClient(create_app(config)) as client:
+    with owner_client(create_app(config)) as client:
         project = client.post("/api/projects", json={"name": "视频 HTTP"}).json()["id"]
         base = f"/api/projects/{project}"
         assert (

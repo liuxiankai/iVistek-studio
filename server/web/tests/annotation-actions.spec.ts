@@ -804,3 +804,28 @@ test('color suggestions remain unique beyond preset palette', () => {
     used.add(color)
   }
 })
+
+test('clear current annotations saves empty document and undo restores objects', async ({
+  page,
+}) => {
+  const state = await setup(page, { annotated: true })
+  await page.getByRole('button', { name: '清空当前图片标注', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '清空当前图片标注' })
+  await dialog.getByRole('button', { name: '确认清空', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.annotation-object')).toHaveCount(0)
+  expect(state.saves.at(-1)?.state).toBe('unannotated')
+  expect(state.saves.at(-1)?.objects).toEqual([])
+  await page.getByRole('button', { name: '撤销标注' }).click()
+  await expect(page.locator('.annotation-object')).toHaveCount(1)
+  expect(state.errors).toEqual([])
+})
+
+test('clear save failure remains visible and does not claim success', async ({ page }) => {
+  await setup(page, { annotated: true, failSave: true })
+  await page.getByRole('button', { name: '清空当前图片标注', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '清空当前图片标注' })
+  await dialog.getByRole('button', { name: '确认清空', exact: true }).click()
+  await expect(dialog).toContainText('保存失败')
+  await expect(dialog).toBeVisible()
+})

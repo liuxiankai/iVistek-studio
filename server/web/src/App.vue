@@ -8,18 +8,20 @@ import {
   Monitor,
   History,
   Settings2,
+  HardDrive,
+  Users,
 } from '@lucide/vue'
-import { computed, h } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref } from 'vue'
 import {
-  NConfigProvider,
-  NMessageProvider,
-  NMenu,
-  darkTheme,
-  zhCN,
-  dateZhCN,
-  type MenuOption,
-} from 'naive-ui'
+  platformAdmin,
+  session,
+  space,
+  refreshSession,
+  switchSpace,
+} from './features/accounts/session'
+import { request, message } from './lib/http'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { NConfigProvider, NMessageProvider, NMenu, darkTheme, zhCN, dateZhCN } from 'naive-ui'
 import { useAppearance } from './features/appearance/useAppearance'
 import AppearanceMenu from './features/appearance/AppearanceMenu.vue'
 import { recentProjects } from './features/projects/navigation'
@@ -31,6 +33,34 @@ import AssistantWidget from './features/assistant/AssistantWidget.vue'
 import { assistantWindow } from './features/assistant/state'
 
 const appearance = useAppearance()
+const LoginPage = defineAsyncComponent(() => import('./features/accounts/LoginPage.vue'))
+const invitation = new URLSearchParams(location.hash.slice(1)).get('invite') ?? ''
+const loaded = ref(false),
+  accountError = ref('')
+function expired() {
+  location.reload()
+}
+onMounted(async () => {
+  window.addEventListener('ivistek-session-expired', expired)
+  await refreshSession()
+  loaded.value = true
+})
+onUnmounted(() => window.removeEventListener('ivistek-session-expired', expired))
+async function changeWorkspace(e: Event) {
+  try {
+    await switchSpace((e.target as HTMLSelectElement).value)
+  } catch (err) {
+    accountError.value = message(err)
+  }
+}
+async function logout() {
+  try {
+    await request('/account/logout', { method: 'POST' })
+    location.replace('/projects')
+  } catch (err) {
+    accountError.value = message(err)
+  }
+}
 
 const route = useRoute(),
   router = useRouter()
@@ -39,47 +69,46 @@ function selectNavigation(key: string) {
   if (route.path.endsWith('/annotate')) void router.push(`/${key}`)
 }
 
-const projectMenu: MenuOption[] = [
-  {
-    key: 'projects',
-    label: () => h(RouterLink, { to: '/projects' }, { default: () => '项目管理' }),
-    icon: () => h(FolderKanban, { size: 18 }),
-  },
-]
-const detectionMenu: MenuOption[] = [
-  {
-    key: 'detection',
-    label: () => h(RouterLink, { to: '/detection' }, { default: () => '检测应用' }),
-    icon: () => h(ScanLine, { size: 18 }),
-  },
-  {
-    key: 'detection-records',
-    label: () => h(RouterLink, { to: '/detection-records' }, { default: () => '检测记录' }),
-    icon: () => h(History, { size: 18 }),
-  },
-  {
-    key: 'stations',
-    label: () => h(RouterLink, { to: '/stations' }, { default: () => '工位管理' }),
-    icon: () => h(Monitor, { size: 18 }),
-  },
-]
-const systemMenu: MenuOption[] = [
-  {
-    key: 'system',
-    label: () => h(RouterLink, { to: '/system' }, { default: () => '运行状态' }),
-    icon: () => h(Activity, { size: 18 }),
-  },
-  {
-    key: 'system/settings',
-    label: () => h(RouterLink, { to: '/system/settings' }, { default: () => '系统设置' }),
-    icon: () => h(Settings2, { size: 18 }),
-  },
-]
-const menuGroups = [
-  { label: '模型开发', aria: '主导航', options: projectMenu },
-  { label: '现场检测', aria: '现场检测导航', options: detectionMenu },
-  { label: '系统管理', aria: '系统导航', options: systemMenu },
-]
+function destination(key: string, name: string, glyph: typeof ScanLine) {
+  return {
+    key,
+    name,
+    glyph,
+    label: () => h(RouterLink, { to: `/${key}` }, { default: () => name }),
+    icon: () => h(glyph, { size: 18 }),
+  }
+}
+const menuGroups = computed(() =>
+  [
+    {
+      label: '模型开发',
+      aria: '主导航',
+      options: [destination('projects', '项目管理', FolderKanban)],
+    },
+    {
+      label: '现场检测',
+      aria: '现场检测导航',
+      options: [
+        destination('detection', '检测应用', ScanLine),
+        destination('detection-records', '检测记录', History),
+        destination('stations', '工位管理', Monitor),
+      ],
+    },
+    {
+      label: '系统管理',
+      aria: '系统导航',
+      options: [
+        destination('system/storage', '存储管理', HardDrive),
+        destination('system', '运行状态', Activity),
+        destination('system/settings', '系统设置', Settings2),
+      ],
+    },
+  ].filter((group) => platformAdmin.value || group.label === '模型开发'),
+)
+const projectArea = computed(() => route.path === '/projects' || Boolean(route.params.projectId))
+const inProject = computed(
+  () => Boolean(route.params.projectId) && !route.path.endsWith('/annotate'),
+)
 const navigationKey = computed(() => (route.params.projectId ? 'projects' : route.path.slice(1)))
 const currentProject = computed(() =>
   recentProjects.value.find((p) => p.id === route.params.projectId),
@@ -94,7 +123,7 @@ const currentTitle = computed(() =>
 )
 const currentSection = computed(() => projectSection(currentTab.value))
 const area = computed(() =>
-  route.path.startsWith('/system')
+  route.path.startsWith('/system') || route.path === '/workspace'
     ? '系统管理'
     : route.path.startsWith('/projects') || route.path === '/assistant'
       ? '模型开发'
@@ -110,9 +139,16 @@ const area = computed(() =>
     :date-locale="dateZhCN"
   >
     <NMessageProvider placement="top-right" :max="1" :duration="2400">
+      <p v-if="!loaded" role="status">正在读取登录状态…</p>
+      <LoginPage v-else-if="!session.user || invitation" :invitation="invitation" />
       <div
+        v-else
         class="layout"
-        :class="{ 'is-annotating': $route.path.endsWith('/annotate') }"
+        :class="{
+          'is-annotating': $route.path.endsWith('/annotate'),
+          'project-area': projectArea,
+          'in-project': inProject,
+        }"
         :inert="assistantWindow.open && assistantWindow.expanded && $route.path !== '/assistant'"
       >
         <aside class="sidebar">
@@ -126,10 +162,31 @@ const area = computed(() =>
             />
             <img class="brand-icon" :src="brandIcon" alt="" width="128" height="128" />
           </RouterLink>
+          <label v-if="session.spaces?.length" class="space-picker"
+            ><span>工作空间</span
+            ><select :value="space?.id || ''" aria-label="切换工作空间" @change="changeWorkspace">
+              <option v-if="!space" value="" disabled>选择空间</option>
+              <option v-for="s in session.spaces" :key="s.id" :value="s.id">{{ s.name }}</option>
+            </select></label
+          >
           <template v-for="group in menuGroups" :key="group.label">
             <p class="navigation-label">{{ group.label }}</p>
             <nav :aria-label="group.aria">
+              <template v-if="projectArea && !$route.path.endsWith('/annotate')">
+                <RouterLink
+                  v-for="item in group.options"
+                  :key="item.key"
+                  class="studio-nav-link"
+                  :to="`/${item.key}`"
+                  :class="{ active: navigationKey === item.key }"
+                  :title="item.name"
+                  :aria-label="item.name"
+                >
+                  <component :is="item.glyph" :size="17" /><span>{{ item.name }}</span>
+                </RouterLink>
+              </template>
               <NMenu
+                v-else
                 :collapsed="$route.path.endsWith('/annotate')"
                 :collapsed-width="64"
                 :collapsed-icon-size="20"
@@ -156,6 +213,9 @@ const area = computed(() =>
             </nav>
           </template>
           <div class="sidebar-footer">
+            <RouterLink to="/workspace" class="workspace-entry" aria-label="工作空间设置"
+              ><Users :size="16" />工作空间</RouterLink
+            >
             <img :src="brandIcon" alt="" width="28" height="28" />
             <div><strong>iVistek Studio</strong><span>机器视觉工作台</span></div>
             <span class="edition-label">开发版</span>
@@ -182,18 +242,75 @@ const area = computed(() =>
               }}</span>
             </nav>
             <div class="workspace-tools">
-              <span class="workspace-caption">iVistek <span>/</span> 机器视觉开发平台</span>
+              <span v-if="accountError" role="alert">{{ accountError }}</span>
+              <button class="logout-button" type="button" @click="logout">退出登录</button>
+              <span v-if="!projectArea" class="workspace-caption"
+                >iVistek <span>/</span> 机器视觉开发平台</span
+              >
+              <AssistantWidget v-if="platformAdmin" />
               <AppearanceMenu :value="appearance.preference.value" @change="appearance.update" />
             </div>
           </header>
-          <main :class="{ 'is-annotation': $route.path.endsWith('/annotate') }">
-            <RouterView v-slot="{ Component }"
-              ><component :is="Component" :key="$route.params.projectId"
-            /></RouterView>
-          </main>
+          <RouterView v-slot="{ Component, route: page }">
+            <main
+              :key="JSON.stringify([page.matched[0]?.path, page.params.projectId])"
+              class="page-enter"
+              :class="{ 'is-annotation': page.path.endsWith('/annotate') }"
+            >
+              <component
+                :is="Component"
+                v-if="
+                  platformAdmin ||
+                  page.path === '/workspace' ||
+                  (space && page.path.startsWith('/projects'))
+                "
+              />
+              <RouterLink v-else to="/workspace">进入工作空间</RouterLink>
+            </main>
+          </RouterView>
         </div>
       </div>
-      <AssistantWidget />
     </NMessageProvider>
   </NConfigProvider>
 </template>
+<style scoped>
+.space-picker {
+  display: grid;
+  gap: 4px;
+  padding: 8px 15px;
+  color: inherit;
+  font-size: 12px;
+}
+.space-picker select {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px;
+  color: var(--text);
+  background: var(--surface);
+}
+.workspace-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+}
+.is-annotating .space-picker {
+  display: none;
+}
+.logout-button {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.logout-button:hover {
+  color: var(--text);
+}
+.sidebar-footer:has(.workspace-entry) > img,
+.sidebar-footer:has(.workspace-entry) > div,
+.sidebar-footer:has(.workspace-entry) > .edition-label {
+  display: none;
+}
+</style>

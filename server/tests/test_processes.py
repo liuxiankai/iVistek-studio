@@ -6,7 +6,7 @@ import time
 
 import httpx
 import psutil
-from conftest import free_port
+from conftest import free_port, sign_in_owner
 from ivistek_platform.status import inspect
 from ivistek_runtime.config import load
 
@@ -94,7 +94,8 @@ def test_server_and_station_are_independent_process_groups(root, tmp_path, monke
             )
             assert process.poll() is None, output.read_text(encoding="utf-8", errors="replace")
             descendants.extend(psutil.Process(process.pid).children(recursive=True))
-        with httpx.Client(trust_env=False) as client:
+        with httpx.Client(base_url=f"http://127.0.0.1:{ports['8100']}", trust_env=False) as client:
+            sign_in_owner(client)
             status = client.get(f"http://127.0.0.1:{ports['8100']}/api/system", timeout=5).json()
         assert "mode" not in status
         assert {s["role"] for s in status["services"]} == {"platform", "trainer", "inference"}

@@ -1,6 +1,7 @@
 """Frozen evaluation, matching, RPC integrity, cancellation and restart checkpoints."""
 
 import hashlib
+import json
 import os
 import threading
 import time
@@ -177,6 +178,29 @@ def test_rpc_evaluation_frozen_truth_idempotency_filters_and_scope(evaluation, d
         )
 
 
+def test_filtered_result_cards_count_only_selected_category(evaluation):
+    service, project, values, _ = evaluation
+    run = service.create(project.id, values)
+    service.evaluate(row(service, project, run["id"]))
+    other = uuid4()
+    with service.db.connect(write=True) as connection:
+        image = connection.execute(
+            "SELECT image_id,result_json FROM validation_results WHERE run_id=? LIMIT 1",
+            (run["id"],),
+        ).fetchone()
+        result = json.loads(image["result_json"])
+        result["counts"][other.hex] = {"tp": 0, "fp": 0, "fn": 3}
+        connection.execute(
+            "UPDATE validation_results SET fn=3,result_json=? WHERE run_id=? AND image_id=?",
+            (json.dumps(result), run["id"], image["image_id"]),
+        )
+    matches = service.results(project.id, run["id"], 1, "false_negative", other)
+    assert matches["total"] == 1
+    assert matches["items"][0]["category_counts"] == {"tp": 0, "fp": 0, "fn": 3}
+    assert matches["items"][0]["fp"] == 1
+    assert service.results(project.id, run["id"], 1, "false_positive", other)["total"] == 0
+
+
 def test_restart_resumes_without_double_counting(evaluation, monkeypatch):
     service, project, values, remote = evaluation
     run = service.create(project.id, values)
@@ -320,6 +344,10 @@ def test_real_inference_rpc_and_cached_worker(inference, tmp_path):
     result = client.predict(path, spec, lambda: False)
     assert (result.width, result.height) == (80, 60)
     assert len(result.names) > 0 and result.elapsed_ms > 0
+    assert result.runtime["precision"] == "fp32"
+    assert result.runtime["device"].startswith("cuda")
+    assert result.runtime["ultralytics"]
+    assert result.runtime["preprocessing"] == "exif-bgr-square114-v1"
     pid = remote.engine.process.pid
     assert client.predict(path, spec, lambda: False).names == result.names
     assert remote.engine.process.pid == pid

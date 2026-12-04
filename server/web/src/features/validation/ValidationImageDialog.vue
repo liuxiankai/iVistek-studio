@@ -11,6 +11,8 @@ import ReviewAddDialog from './ReviewAddDialog.vue'
 
 const props = defineProps<{
   projectId: string
+  categoryId?: string | null
+  kind?: string
   editable?: boolean
   run: ValidationRun
   imageId: string
@@ -22,10 +24,34 @@ const detail = ref<ImageResult | null>(null),
   error = ref(''),
   loading = ref(false),
   imageError = ref(false)
+const categoryOnly = ref(true)
+const sourceCategory = computed(() =>
+  props.run.context.categories.find((c) => c.id === props.categoryId),
+)
+const visibleCategory = computed(() => (categoryOnly.value ? sourceCategory.value?.id : undefined))
+const issueStatus = computed(() =>
+  props.kind === 'false_positive' ? 'fp' : props.kind === 'false_negative' ? 'fn' : undefined,
+)
 const showTruth = ref(true),
   showPredictions = ref(true),
-  problemsOnly = ref(false)
+  problemsOnly = ref(!!props.categoryId && !!issueStatus.value)
+const displayDetail = computed(() => {
+  const image = detail.value
+  if (!image || !problemsOnly.value || !issueStatus.value || !props.categoryId) return image
+  return {
+    ...image,
+    truth: image.truth.filter((box) => box.status === issueStatus.value),
+    predictions: image.predictions.filter((box) => box.status === issueStatus.value),
+  }
+})
+const reviewable = computed(() => {
+  const matches = (box: ResultBox) =>
+    (!props.categoryId || box.category_id === props.categoryId) &&
+    (issueStatus.value ? box.status === issueStatus.value : box.status !== 'tp')
+  return detail.value?.predictions.some(matches) || detail.value?.truth.some(matches)
+})
 const view = ref({ zoom: 1, x: 0, y: 0 })
+const showDetails = ref(false)
 const addingReview = ref(false),
   reviewMessage = ref('')
 let controller: AbortController | undefined
@@ -33,12 +59,19 @@ const labels = { tp: '正确', fp: '误检', fn: '漏检' }
 const boxes = computed(() =>
   [
     ...(showTruth.value
-      ? (detail.value?.truth ?? []).map((box) => ({ ...box, layer: 'truth' as const }))
+      ? (displayDetail.value?.truth ?? []).map((box) => ({ ...box, layer: 'truth' as const }))
       : []),
     ...(showPredictions.value
-      ? (detail.value?.predictions ?? []).map((box) => ({ ...box, layer: 'prediction' as const }))
+      ? (displayDetail.value?.predictions ?? []).map((box) => ({
+          ...box,
+          layer: 'prediction' as const,
+        }))
       : []),
-  ].filter((box) => !problemsOnly.value || box.status !== 'tp'),
+  ].filter(
+    (box) =>
+      (!visibleCategory.value || box.category_id === visibleCategory.value) &&
+      (!problemsOnly.value || box.status !== 'tp'),
+  ),
 )
 function label(box: ResultBox) {
   const category = props.run.context.categories.find((item) => item.id === box.category_id)
@@ -86,9 +119,27 @@ onUnmounted(() => controller?.abort())
       <header class="panel-heading">
         <div>
           <h3>{{ detail?.filename ?? '正在加载图片' }}</h3>
-          <p>虚线：人工标注 · 实线：模型预测 · 红色：误检 · 橙色：漏检 · 绿色：正确</p>
+          <p>
+            {{ run.context.model_name }} · {{ run.context.dataset_name }}
+            <template v-if="detail">
+              · 全图误检 {{ detail.predictions.filter((box) => box.status === 'fp').length }} · 漏检
+              {{ detail.truth.filter((box) => box.status === 'fn').length }}</template
+            >
+          </p>
         </div>
         <div class="project-header-actions">
+          <div v-if="editable && run.state === 'succeeded' && reviewable" class="review-actions">
+            <NButton size="small" @click="addingReview = true">将此图加入复核</NButton
+            ><span v-if="reviewMessage">{{ reviewMessage }}</span
+            ><RouterLink
+              v-if="reviewMessage"
+              :to="{
+                path: `/projects/${projectId}/annotate`,
+                query: { review: run.id, image: imageId, sourceCategory: categoryId },
+              }"
+              >打开标注复核</RouterLink
+            >
+          </div>
           <NButton
             :disabled="!previous || loading"
             aria-label="上一张"
@@ -105,47 +156,45 @@ onUnmounted(() => controller?.abort())
       <NAlert v-if="detail?.limit_reached" type="warning" :show-icon="false"
         >此图片达到 1000 个预测框上限，可能有预测被截断。</NAlert
       >
-      <div
-        v-if="
-          editable &&
-          run.state === 'succeeded' &&
-          detail &&
-          (detail.predictions.some((b) => b.status === 'fp') ||
-            detail.truth.some((b) => b.status === 'fn'))
-        "
-        class="review-actions"
-      >
-        <NButton size="small" @click="addingReview = true">将此图加入复核</NButton
-        ><span v-if="reviewMessage">{{ reviewMessage }}</span
-        ><RouterLink
-          v-if="reviewMessage"
-          :to="{
-            path: `/projects/${projectId}/annotate`,
-            query: { review: run.id, image: imageId },
-          }"
-          >打开标注复核</RouterLink
-        >
-      </div>
       <div class="validation-controls">
-        <NCheckbox v-model:checked="showTruth">人工标注</NCheckbox
-        ><NCheckbox v-model:checked="showPredictions">模型预测</NCheckbox
-        ><NCheckbox v-model:checked="problemsOnly">只看问题框</NCheckbox
+        <NCheckbox v-if="sourceCategory" v-model:checked="categoryOnly"
+          >只看 {{ categoryLabel(sourceCategory) }}</NCheckbox
+        >
+        <NCheckbox v-model:checked="showTruth" aria-label="人工标注"
+          ><i aria-hidden="true" class="layer-line truth"></i>人工标注</NCheckbox
+        ><NCheckbox v-model:checked="showPredictions" aria-label="模型预测"
+          ><i aria-hidden="true" class="layer-line"></i>模型预测</NCheckbox
+        ><NCheckbox v-model:checked="problemsOnly">{{
+          categoryId && issueStatus ? '只看' + labels[issueStatus] + '框' : '只看问题框'
+        }}</NCheckbox
         ><NButton size="small" @click="reset"><RotateCcw :size="14" />适应画面</NButton
         ><span class="muted">滚轮缩放，拖动查看 · {{ Math.round(view.zoom * 100) }}%</span>
+        <NButton
+          class="box-toggle"
+          size="small"
+          :aria-expanded="showDetails"
+          @click="showDetails = !showDetails"
+          >框明细</NButton
+        >
       </div>
       <div v-if="loading" class="loading-state">正在加载检测结果…</div>
-      <div v-else-if="detail" class="validation-image-layout">
+      <div
+        v-else-if="displayDetail"
+        class="validation-image-layout"
+        :class="{ expanded: showDetails }"
+      >
         <ResultOverlay
           v-model:view="view"
           :project-id="projectId"
-          :detail="detail"
+          :detail="displayDetail"
+          :category-id="visibleCategory"
           :categories="run.context.categories"
           :show-truth="showTruth"
           :show-predictions="showPredictions"
           :problems-only="problemsOnly"
           @error="imageError = true"
         />
-        <aside class="validation-box-list">
+        <aside v-if="showDetails" class="validation-box-list">
           <h4>当前显示 {{ boxes.length }} 个框</h4>
           <p v-if="!boxes.length" class="muted">当前条件下没有目标框。</p>
           <div v-for="box in boxes" :key="`${box.layer}-${box.id}`" class="validation-box-row">
@@ -169,6 +218,9 @@ onUnmounted(() => controller?.abort())
     :project-id="projectId"
     :run-id="run.id"
     :image-id="imageId"
+    :kind="kind"
+    :category="categoryId"
+    :category-label="sourceCategory && categoryLabel(sourceCategory)"
     @close="addingReview = false"
     @added="reviewAdded"
   />
@@ -176,7 +228,7 @@ onUnmounted(() => controller?.abort())
 
 <style scoped>
 :global(.app-dialog.validation-dialog) {
-  width: min(clamp(1200px, calc(100vw - 720px), 1840px), calc(100vw - 48px));
+  width: min(1540px, 94vw);
 }
 .validation-controls {
   display: flex;
@@ -184,7 +236,22 @@ onUnmounted(() => controller?.abort())
   gap: 18px;
   margin: 14px 0;
 }
-.validation-image-layout {
+.layer-line {
+  display: inline-block;
+  width: 14px;
+  margin: 0 5px 3px 0;
+  border-top: 2px solid currentColor;
+}
+.layer-line.truth {
+  border-top-style: dashed;
+}
+.box-toggle {
+  margin-left: auto;
+}
+.validation-image-layout :deep(.validation-viewport) {
+  height: clamp(360px, 58dvh, 780px);
+}
+.validation-image-layout.expanded {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
   gap: 16px;
@@ -193,7 +260,6 @@ onUnmounted(() => controller?.abort())
   display: flex;
   gap: 12px;
   align-items: center;
-  margin-top: 12px;
 }
 .validation-box-list {
   max-height: var(--review-canvas-height);

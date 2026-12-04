@@ -227,10 +227,16 @@ def run(root: Path, state: Installation | None = None, *, smoke: bool = False) -
             if smoke:
                 if "platform" in config.nodes:
                     from urllib.error import URLError
-                    from urllib.request import ProxyHandler, build_opener
+                    from urllib.parse import urlsplit
+                    from urllib.request import ProxyHandler, Request, build_opener
 
                     host = f"[{config.web.host}]" if ":" in config.web.host else config.web.host
                     opener = build_opener(ProxyHandler({}))
+                    headers = (
+                        {"Host": urlsplit(config.web.public_origin).netloc}
+                        if config.web.public_origin
+                        else {}
+                    )
                     deadline = time.monotonic() + 10
                     for route in ("/", "/projects"):
                         while True:
@@ -242,7 +248,10 @@ def run(root: Path, state: Installation | None = None, *, smoke: bool = False) -
                                 raise MaintenanceError("正式网页验收中断。")
                             try:
                                 with opener.open(
-                                    f"http://{host}:{config.web.port}{route}", timeout=2
+                                    Request(
+                                        f"http://{host}:{config.web.port}{route}", headers=headers
+                                    ),
+                                    timeout=2,
                                 ) as response:
                                     if (
                                         response.status != 200

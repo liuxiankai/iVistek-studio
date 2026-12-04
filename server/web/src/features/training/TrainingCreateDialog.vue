@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NCheckbox, NInput, NInputNumber, NSelect, NSwitch } from 'naive-ui'
+import { Check, Database, SlidersHorizontal } from '@lucide/vue'
 import AppDialog from '../../components/AppDialog.vue'
 import { message, request } from '../../lib/http'
 import { projectPath, type Page } from '../projects/api'
-import type { DatasetVersion } from '../datasets/api'
+import { splitLabels, type DatasetVersion } from '../datasets/api'
+import type { ValidationRun } from '../validation/api'
 import type { ModelVersion, TrainingEnvironment, TrainingOptions, TrainingTask } from './api'
 
 const props = defineProps<{ projectId: string; datasetId?: string; retry?: TrainingTask | null }>()
@@ -13,6 +15,8 @@ const form = ref<TrainingOptions>(
   props.retry
     ? {
         ...props.retry.options,
+        dataset_id: props.retry.dataset_id,
+        base_model_id: props.retry.base_model_id,
         workers: props.retry.options.workers ?? 2,
         amp: props.retry.options.amp ?? true,
         image_cache: props.retry.options.image_cache ?? 'auto',
@@ -77,46 +81,137 @@ watch(
     missingAcknowledged.value = false
   },
 )
-const sourceOptions = computed(() => [
-  {
-    type: 'group' as const,
-    key: 'presets',
-    label: '预训练模型',
-    children: [
-      { value: 'yolo26n.pt', label: 'YOLO26n · 轻量' },
-      { value: 'yolo26s.pt', label: 'YOLO26s · 小型' },
-      { value: 'yolo26m.pt', label: 'YOLO26m · 中型' },
-      ...(props.retry?.options.preset.startsWith('yolo11')
-        ? [
-            {
-              value: props.retry.options.preset,
-              label: `${props.retry.options.preset} · 原任务模型`,
-            },
-          ]
-        : []),
-    ],
+const presets = [
+  { value: 'yolo26n.pt', label: 'YOLO26n', size: '轻量' },
+  { value: 'yolo26s.pt', label: 'YOLO26s', size: '小型' },
+  { value: 'yolo26m.pt', label: 'YOLO26m', size: '中型' },
+]
+if (props.retry?.options.preset.startsWith('yolo11'))
+  presets.push({
+    value: props.retry.options.preset,
+    label: props.retry.options.preset.slice(0, -3),
+    size: '原任务',
+  })
+const referenceId = ref<string | null>(null)
+const knownNames = ref<Record<string, string>>({})
+const origin = ref<ValidationRun | null>(null)
+const originError = ref(''),
+  originLoading = ref(false),
+  referenceError = ref(''),
+  referenceTask = ref<TrainingTask | null>(null)
+const reloadReference = ref(0)
+const modelOptions = computed(() => {
+  const entries = new Map(models.value.map((item) => [item.id, item.name]))
+  for (const [id, name] of Object.entries(knownNames.value)) entries.set(id, name)
+  return [...entries].map(([value, label]) => ({ value, label }))
+})
+const weightLabel = computed(
+  () =>
+    presets.find((item) => item.value === source.value)?.label ??
+    modelOptions.value.find((item) => item.value === source.value)?.label ??
+    '项目模型权重',
+)
+watch(
+  () => selectedVersion.value?.source_validation_id,
+  async (id, _, cleanup) => {
+    const active = new AbortController()
+    cleanup(() => active.abort())
+    origin.value = null
+    originError.value = ''
+    originLoading.value = !!id
+    referenceId.value = props.retry?.base_model_id ?? null
+    if (!id) return
+    try {
+      const run = await request<ValidationRun>(`${base}/validations/${encodeURIComponent(id)}`, {
+        signal: active.signal,
+      })
+      if (active.signal.aborted) return
+      origin.value = run
+      knownNames.value[run.model_id] = run.context.model_name
+      referenceId.value = run.model_id
+    } catch (cause) {
+      if (!active.signal.aborted) originError.value = message(cause)
+    } finally {
+      if (!active.signal.aborted) originLoading.value = false
+    }
   },
-  {
-    type: 'group' as const,
-    key: 'models',
-    label: '本项目模型版本',
-    children: models.value.map((item) => ({ value: item.id, label: item.name })),
+  { immediate: true },
+)
+watch(
+  [referenceId, reloadReference],
+  async ([id], _, cleanup) => {
+    const active = new AbortController()
+    cleanup(() => active.abort())
+    referenceTask.value = null
+    referenceError.value = ''
+    if (!id) return
+    try {
+      const task = await request<TrainingTask>(`${base}/training/${encodeURIComponent(id)}`, {
+        signal: active.signal,
+      })
+      if (!active.signal.aborted && task.id === id) {
+        referenceTask.value = task
+        knownNames.value[id] = task.name
+      }
+    } catch (cause) {
+      if (!active.signal.aborted) referenceError.value = message(cause)
+    }
   },
-])
-const devices = [
+  { immediate: true },
+)
+function recipe(options: TrainingOptions) {
+  return {
+    epochs: options.epochs,
+    image_size: options.image_size,
+    batch: options.batch,
+    device: options.device,
+    seed: options.seed,
+    workers: options.workers ?? 2,
+    amp: options.amp ?? true,
+    image_cache: options.image_cache ?? 'auto',
+  }
+}
+function copyParameters() {
+  if (referenceTask.value) Object.assign(form.value, recipe(referenceTask.value.options))
+}
+const parameterLabels = {
+  epochs: '训练轮数',
+  image_size: '输入尺寸',
+  batch: '每批图片数',
+  device: '运行设备',
+  seed: '随机种子',
+  workers: '数据加载进程',
+  amp: '混合精度',
+  image_cache: '图片缓存',
+}
+const differences = computed(() => {
+  if (!referenceTask.value) return []
+  const previous = recipe(referenceTask.value.options),
+    current = recipe(form.value)
+  return (Object.keys(previous) as (keyof typeof previous)[])
+    .filter((key) => previous[key] !== current[key])
+    .map((key) => parameterLabels[key])
+})
+const devices = computed(() => [
   { value: 'auto', label: '自动选择（优先 GPU）' },
   { value: 'cpu', label: 'CPU' },
   { value: '0', label: 'GPU 0' },
-]
+  ...(!['auto', 'cpu', '0'].includes(form.value.device)
+    ? [{ value: form.value.device, label: `GPU ${form.value.device}` }]
+    : []),
+])
 const valid = computed(
   () =>
     form.value.name.trim() &&
-    form.value.dataset_id &&
+    selectedVersion.value &&
     (!missingTraining.value.length || missingAcknowledged.value) &&
     form.value.image_size >= 64 &&
     form.value.image_size % 32 === 0 &&
     form.value.epochs >= 1 &&
     form.value.batch >= 1 &&
+    Number.isInteger(form.value.seed) &&
+    form.value.seed >= 0 &&
+    form.value.seed <= 2147483647 &&
     Number.isInteger(form.value.workers) &&
     (form.value.workers ?? -1) >= 0 &&
     (form.value.workers ?? 9) <= 8,
@@ -192,7 +287,7 @@ async function initialize() {
   }
 }
 async function submit() {
-  if (busy.value || !valid.value) return
+  if (busy.value || loading.value || !environment.value?.installed || !valid.value) return
   busy.value = true
   error.value = ''
   const preset = source.value.endsWith('.pt') ? source.value : ''
@@ -213,43 +308,177 @@ onMounted(initialize)
 onUnmounted(() => controller.abort())
 </script>
 <template>
-  <AppDialog :title="retry ? '重新创建训练' : '创建训练任务'" :busy="busy" @close="emit('close')">
-    <div class="dialog-body training-form">
-      <NAlert type="info" :show-icon="false"
-        >使用固定的数据集版本训练。关闭页面不会停止任务；重试会创建新任务，保留原记录。</NAlert
-      >
-      <NAlert v-if="environment && !environment.installed" type="warning" :show-icon="false"
-        >{{ environment.message
-        }}<NButton size="tiny" @click="initialize">重新检查</NButton></NAlert
-      >
-      <label class="field"
-        ><span>任务名称</span
-        ><NInput
-          v-model:value="form.name"
-          :input-props="{ 'aria-label': '任务名称' }"
-          placeholder="例如：V1 阀体检测基线"
-          :maxlength="80"
-          :disabled="busy"
-      /></label>
-      <label class="field"
-        ><span>数据集版本</span
-        ><NSelect
-          v-model:value="form.dataset_id"
-          aria-label="数据集版本"
-          filterable
-          :options="versionOptions"
-          placeholder="选择已固定的数据集"
-          :disabled="busy"
-      /></label>
-      <NButton v-if="versionPage * 20 < versionTotal" size="tiny" @click="more('datasets')"
-        >加载更多数据集版本</NButton
-      >
-      <div v-if="selectedVersion" class="training-data-check">
-        <p v-if="selectedVersion.report.splits" class="muted">
-          训练 {{ selectedVersion.report.splits.train }} 张 · 验证
-          {{ selectedVersion.report.splits.val }} 张 · 测试
-          {{ selectedVersion.report.splits.test }} 张
-        </p>
+  <AppDialog
+    wide
+    :title="retry ? '重新创建训练' : '创建训练任务'"
+    :busy="busy"
+    @close="emit('close')"
+  >
+    <div class="training-layout">
+      <section class="training-form" aria-label="训练配置">
+        <label class="field"
+          ><span>任务名称</span
+          ><NInput
+            v-model:value="form.name"
+            :input-props="{ 'aria-label': '任务名称' }"
+            placeholder="例如：V1 阀体检测基线"
+            :maxlength="80"
+            :disabled="busy"
+        /></label>
+        <label class="field"
+          ><span>数据集版本</span
+          ><NSelect
+            v-model:value="form.dataset_id"
+            aria-label="数据集版本"
+            filterable
+            :options="versionOptions"
+            placeholder="选择已固定的数据集"
+            :disabled="busy"
+        /></label>
+        <NButton v-if="versionPage * 20 < versionTotal" size="tiny" @click="more('datasets')"
+          >加载更多数据集版本</NButton
+        >
+
+        <section class="weights">
+          <header>
+            <h3>起始权重</h3>
+            <small>目标检测</small>
+          </header>
+          <div class="preset-grid" aria-label="预训练权重">
+            <button
+              v-for="preset in presets"
+              :key="preset.value"
+              type="button"
+              :aria-pressed="source === preset.value"
+              :disabled="busy"
+              @click="source = preset.value"
+            >
+              <strong>{{ preset.label }}</strong
+              ><span>{{ preset.size }}</span
+              ><Check v-if="source === preset.value" :size="14" />
+            </button>
+          </div>
+          <div v-if="originLoading" role="status" class="muted">正在读取复核来源…</div>
+          <NAlert v-if="originError" type="warning" :show-icon="false"
+            >来源验证读取失败 · {{ originError }}</NAlert
+          >
+          <div v-if="modelOptions.length || origin || retry?.base_model_id" class="reference">
+            <label class="field"
+              ><span>参考项目模型</span>
+              <NSelect
+                v-model:value="referenceId"
+                aria-label="参考项目模型"
+                :options="modelOptions"
+                filterable
+                clearable
+                placeholder="选择已有模型"
+                :disabled="busy || originLoading"
+              />
+            </label>
+            <NButton v-if="modelPage * 20 < modelTotal" size="tiny" @click="more('models')"
+              >加载更多项目模型</NButton
+            >
+            <small v-if="origin"
+              >来源验证 · {{ origin.name }}（{{ origin.context.model_name }}）</small
+            >
+            <div v-if="referenceId" class="reference-actions">
+              <NButton size="small" :disabled="busy || !referenceTask" @click="copyParameters"
+                >沿用训练参数</NButton
+              >
+              <NButton
+                size="small"
+                :disabled="busy || source === referenceId"
+                @click="source = referenceId"
+                >{{ source === referenceId ? '已选用该权重' : '使用该权重微调' }}</NButton
+              >
+            </div>
+            <NAlert v-if="referenceError" type="warning" :show-icon="false"
+              >训练参数读取失败 · {{ referenceError }}
+              <NButton size="tiny" @click="reloadReference++">重试读取参数</NButton></NAlert
+            >
+          </div>
+        </section>
+        <details class="recipe">
+          <summary>
+            <SlidersHorizontal :size="15" />训练参数
+            <span>{{ form.epochs }} 轮 · {{ form.image_size }} px · 每批 {{ form.batch }} 张</span>
+          </summary>
+          <div class="training-form-grid">
+            <label class="field"
+              ><span>训练轮数</span
+              ><NInputNumber
+                v-model:value="form.epochs"
+                :input-props="{ 'aria-label': '训练轮数' }"
+                :min="1"
+                :max="1000"
+                :precision="0"
+                :disabled="busy"
+                :update-value-on-input="false"
+            /></label>
+            <label class="field"
+              ><span>输入尺寸（32 的倍数）</span
+              ><NInputNumber
+                v-model:value="form.image_size"
+                :input-props="{ 'aria-label': '输入尺寸' }"
+                :min="64"
+                :max="1280"
+                :step="32"
+                :precision="0"
+                :disabled="busy"
+                :update-value-on-input="false"
+            /></label>
+            <label class="field"
+              ><span>每批图片数</span
+              ><NInputNumber
+                v-model:value="form.batch"
+                :input-props="{ 'aria-label': '每批图片数' }"
+                :min="1"
+                :max="64"
+                :precision="0"
+                :disabled="busy"
+                :update-value-on-input="false"
+            /></label>
+          </div>
+          <div class="training-form-grid">
+            <label class="field"
+              ><span>数据加载进程</span
+              ><NInputNumber
+                v-model:value="form.workers"
+                :min="0"
+                :max="8"
+                :precision="0"
+                :disabled="busy"
+                :update-value-on-input="false"
+                :input-props="{ 'aria-label': '数据加载进程' }"
+            /></label>
+            <label class="field"
+              ><span>图片缓存</span
+              ><NSelect
+                v-model:value="form.image_cache"
+                :disabled="busy"
+                aria-label="图片缓存"
+                :options="[
+                  { value: 'auto', label: '自动（内存充足时启用）' },
+                  { value: 'off', label: '关闭' },
+                ]"
+            /></label>
+            <label class="field"
+              ><span>混合精度</span
+              ><NSwitch v-model:value="form.amp" :disabled="busy" aria-label="混合精度"
+            /></label>
+          </div>
+
+          <label class="field"
+            ><span>随机种子</span
+            ><NInputNumber
+              v-model:value="form.seed"
+              :min="0"
+              :max="2147483647"
+              :precision="0"
+              :disabled="busy"
+              :input-props="{ 'aria-label': '随机种子' }"
+          /></label>
+        </details>
         <NAlert
           v-if="missingTraining.length"
           type="warning"
@@ -284,56 +513,38 @@ onUnmounted(() => controller.abort())
             }}。整体分数不能代表这些类别的效果。
           </p>
         </NAlert>
-      </div>
-      <label class="field"
-        ><span>初始模型</span
-        ><NSelect
-          v-model:value="source"
-          aria-label="初始模型"
-          :options="sourceOptions"
-          :disabled="busy"
-      /></label>
-      <NButton v-if="models.length < modelTotal" size="tiny" @click="more('models')"
-        >加载更多模型版本</NButton
-      >
-      <p class="muted">
-        首次使用预训练模型需要训练端联网下载权重。使用已有模型会进行新一轮微调，不是接着上次轮次续跑。
-      </p>
-      <div class="training-form-grid">
-        <label class="field"
-          ><span>训练轮数</span
-          ><NInputNumber
-            v-model:value="form.epochs"
-            :input-props="{ 'aria-label': '训练轮数' }"
-            :min="1"
-            :max="1000"
-            :precision="0"
-            :disabled="busy"
-            :update-value-on-input="false"
-        /></label>
-        <label class="field"
-          ><span>输入尺寸（32 的倍数）</span
-          ><NInputNumber
-            v-model:value="form.image_size"
-            :input-props="{ 'aria-label': '输入尺寸' }"
-            :min="64"
-            :max="1280"
-            :step="32"
-            :precision="0"
-            :disabled="busy"
-            :update-value-on-input="false"
-        /></label>
-        <label class="field"
-          ><span>每批图片数</span
-          ><NInputNumber
-            v-model:value="form.batch"
-            :input-props="{ 'aria-label': '每批图片数' }"
-            :min="1"
-            :max="64"
-            :precision="0"
-            :disabled="busy"
-            :update-value-on-input="false"
-        /></label>
+      </section>
+      <aside aria-label="本次训练摘要" class="training-summary">
+        <h3><Database :size="17" />本次训练</h3>
+        <div class="version-name">
+          <small>冻结的数据集版本</small><strong>{{ selectedVersion?.name ?? '待选择' }}</strong>
+        </div>
+        <div v-if="selectedVersion?.report.splits" class="split-counts">
+          <span v-for="(label, key) in splitLabels" :key="key"
+            >{{ label }}<b>{{ selectedVersion.report.splits[key].toLocaleString() }}</b></span
+          >
+        </div>
+        <dl>
+          <div>
+            <dt>起始权重</dt>
+            <dd>{{ weightLabel }}</dd>
+          </div>
+          <div>
+            <dt>训练方式</dt>
+            <dd>{{ source.endsWith('.pt') ? '从预训练权重开始' : '项目模型微调' }}</dd>
+          </div>
+          <div>
+            <dt>轮数 / 输入尺寸</dt>
+            <dd>{{ form.epochs }} 轮 / {{ form.image_size }} px</dd>
+          </div>
+        </dl>
+        <p v-if="referenceTask" class="recipe-diff" aria-live="polite">
+          {{
+            differences.length
+              ? '与参考模型不同的参数：' + differences.join('、')
+              : '训练参数与参考模型一致'
+          }}
+        </p>
         <label class="field"
           ><span>运行设备</span
           ><NSelect
@@ -342,58 +553,181 @@ onUnmounted(() => controller.abort())
             :options="devices"
             :disabled="busy"
         /></label>
-      </div>
-      <p class="muted">
-        默认一次执行一个训练任务。显存不足时，可减小每批图片数或输入尺寸。随机种子：{{
-          form.seed
-        }}。
-      </p>
-      <details>
-        <summary>训练性能设置</summary>
-        <div class="training-form-grid">
-          <label class="field"
-            ><span>数据加载进程</span
-            ><NInputNumber
-              v-model:value="form.workers"
-              :min="0"
-              :max="8"
-              :precision="0"
-              :disabled="busy"
-              :update-value-on-input="false"
-              :input-props="{ 'aria-label': '数据加载进程' }"
-          /></label>
-          <label class="field"
-            ><span>图片缓存</span
-            ><NSelect
-              v-model:value="form.image_cache"
-              :disabled="busy"
-              aria-label="图片缓存"
-              :options="[
-                { value: 'auto', label: '自动（内存充足时启用）' },
-                { value: 'off', label: '关闭' },
-              ]"
-          /></label>
-          <label class="field"
-            ><span>混合精度</span
-            ><NSwitch v-model:value="form.amp" :disabled="busy" aria-label="混合精度"
-          /></label>
-        </div>
-        <p class="muted">
-          默认使用 2 个加载进程。0 表示主进程加载；CPU 训练自动使用
-          0。混合精度通过设备检查后启用，内存缓存会预留系统及加载进程所需空间；实际设置见训练日志。
-        </p>
-      </details>
-      <NAlert v-if="error" type="error" :show-icon="false" role="alert">{{ error }}</NAlert>
+        <NAlert v-if="environment && !environment.installed" type="warning" :show-icon="false"
+          >{{ environment.message
+          }}<NButton size="tiny" @click="initialize">重新检查</NButton></NAlert
+        >
+
+        <NAlert v-if="error" type="error" :show-icon="false" role="alert">{{ error }}</NAlert>
+        <NButton
+          type="primary"
+          block
+          :loading="busy"
+          :disabled="busy || loading || !valid || !environment?.installed"
+          @click="submit"
+          >开始训练</NButton
+        >
+        <NButton text :disabled="busy" @click="emit('close')">取消</NButton>
+        <p v-if="!source.endsWith('.pt')" class="muted">使用所选权重开始新一轮微调。</p>
+      </aside>
     </div>
-    <footer class="dialog-footer">
-      <NButton :disabled="busy" @click="emit('close')">取消</NButton
-      ><NButton
-        type="primary"
-        :loading="busy"
-        :disabled="busy || loading || !valid || !environment?.installed"
-        @click="submit"
-        >提交训练</NButton
-      >
-    </footer>
   </AppDialog>
 </template>
+<style scoped>
+.training-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(255px, 1fr);
+  max-height: calc(100dvh - 155px);
+  overflow: auto;
+  align-items: start;
+}
+.training-form {
+  padding: 20px 24px 26px;
+  gap: 18px;
+}
+.training-summary {
+  position: sticky;
+  top: 0;
+  background: var(--surface-soft);
+  border-left: 1px solid var(--border);
+  padding: 22px;
+  display: grid;
+  gap: 15px;
+  align-self: start;
+}
+.training-summary h3,
+.weights header,
+.reference-actions,
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.training-summary h3,
+.weights h3,
+.training-form p,
+.training-summary p {
+  margin: 0;
+}
+.training-summary small,
+.weights small,
+.preset-grid span,
+dt,
+summary span,
+.recipe-diff {
+  color: var(--muted);
+  font-size: 12px;
+}
+.version-name {
+  display: grid;
+  gap: 3px;
+}
+.version-name strong {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.split-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.split-counts span {
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.split-counts b {
+  font-size: 19px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+dl {
+  margin: 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--border);
+  display: grid;
+  gap: 9px;
+}
+dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.weights,
+.reference,
+.training-summary .field {
+  display: grid;
+  gap: 8px;
+}
+.weights {
+  gap: 12px;
+}
+.weights header {
+  justify-content: space-between;
+}
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.preset-grid button {
+  font: inherit;
+  position: relative;
+  text-align: left;
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+}
+.preset-grid button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.preset-grid button svg {
+  position: absolute;
+  right: 7px;
+  bottom: 10px;
+  color: var(--accent);
+}
+.reference {
+  padding-top: 4px;
+}
+.recipe {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.recipe summary {
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+summary span {
+  margin-left: auto;
+  font-weight: 400;
+}
+.recipe summary::after {
+  content: '▾';
+  color: var(--muted);
+}
+.recipe[open] summary::after {
+  transform: rotate(180deg);
+}
+.recipe .training-form-grid,
+.recipe > .field {
+  margin-top: 12px;
+}
+.recipe-diff {
+  line-height: 1.5;
+}
+</style>

@@ -38,15 +38,13 @@ def test_bulk_delete_preserves_references_and_is_idempotent(deletion):
             "INSERT INTO image_references VALUES (?,?,?)", (ids[2], "dataset_version", "frozen")
         )
     result = data.delete_images(project.id, [*ids, ids[0]])
-    assert result["deleted_ids"] == [ids[0], ids[3]]
-    assert [entry["id"] for entry in result["skipped"]] == ids[1:3]
-    assert "标注" in result["skipped"][0]["reason"]
-    assert "引用" in result["skipped"][1]["reason"]
-    assert projects.get(project.id).image_count == 2
+    assert result["deleted_ids"] == ids
+    assert not result["skipped"]
+    assert projects.get(project.id).image_count == 0
     assert data.files.original(ids[0]).exists()
     replay = data.delete_images(project.id, ids)
     assert not replay["deleted_ids"]
-    assert replay["already_deleted_ids"] == [ids[0], ids[3]]
+    assert replay["already_deleted_ids"] == ids
     data.delete_image(project.id, ids[0])
     with pytest.raises(BusinessError):
         Annotations(data.db).save(

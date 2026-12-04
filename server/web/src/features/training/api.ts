@@ -13,7 +13,14 @@ export interface TrainingOptions {
   amp?: boolean
   image_cache?: 'auto' | 'off'
 }
+export interface TrainingEvidence {
+  history?: { epoch: number; metrics: Record<string, number>; elapsed_seconds: number }[]
+  best_epoch?: number | null
+  runtime?: Record<string, string>
+  final_evaluated?: boolean
+}
 export interface TrainingTask {
+  evidence?: TrainingEvidence
   id: string
   project_id: string
   dataset_id: string

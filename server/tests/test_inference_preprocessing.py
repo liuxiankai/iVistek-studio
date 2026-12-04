@@ -30,6 +30,9 @@ def test_worker_enforces_square_and_returns_camera_coordinates(monkeypatch, size
 
     class Model:
         task = "detect"
+        predictor = SimpleNamespace(
+            device=SimpleNamespace(type="cpu"), model=SimpleNamespace(fp16=False)
+        )
 
         def __init__(self, *args, **kwargs):
             pass
@@ -60,13 +63,20 @@ def test_worker_enforces_square_and_returns_camera_coordinates(monkeypatch, size
             pass
 
     fake = ModuleType("ultralytics")
+    fake.__version__ = "test-ultralytics"
     fake.YOLO = Model
     results = ModuleType("ultralytics.engine.results")
     results.Results = object
     monkeypatch.setitem(sys.modules, "ultralytics", fake)
     monkeypatch.setitem(sys.modules, "ultralytics.engine.results", results)
     monkeypatch.setitem(
-        sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
+        sys.modules,
+        "torch",
+        SimpleNamespace(
+            __version__="test-torch",
+            version=SimpleNamespace(cuda=None),
+            cuda=SimpleNamespace(is_available=lambda: False),
+        ),
     )
     monkeypatch.setattr(images, "decode_image", lambda _: pixels)
     monkeypatch.setattr(engine.mp, "parent_process", lambda: None)
@@ -76,7 +86,10 @@ def test_worker_enforces_square_and_returns_camera_coordinates(monkeypatch, size
     assert ok, content
     assert requests[0]["rect"] is False
     assert requests[0]["imgsz"] == size
+    assert requests[0]["half"] is False
     prediction = pb.Prediction.FromString(content)
+    assert prediction.runtime["ultralytics"] == "test-ultralytics"
+    assert prediction.runtime["precision"] == "fp32"
     assert (prediction.width, prediction.height) == (2560, 1440)
     assert prediction.detections[0].x == pytest.approx(0.1)
     assert prediction.detections[0].height == pytest.approx(0.4)

@@ -31,7 +31,7 @@ def test_atomic_progress_retries_sharing_violation_without_truncating_old_file(
         return replace(source, destination)
 
     monkeypatch.setattr(Path, "replace", locked_once)
-    monkeypatch.setattr("ivistek_trainer.storage.time.sleep", lambda _: None)
+    monkeypatch.setattr("ivistek_trainer.storage_io.time.sleep", lambda _: None)
     atomic_json(path, {"epoch": 2})
     assert len(attempts) == 2
     assert json.loads(path.read_text()) == {"epoch": 2}
@@ -48,7 +48,7 @@ def test_persistent_lock_is_bounded_and_preserves_old_document(tmp_path, monkeyp
         raise sharing_error()
 
     monkeypatch.setattr(Path, "replace", locked)
-    monkeypatch.setattr("ivistek_trainer.storage.time.sleep", lambda _: None)
+    monkeypatch.setattr("ivistek_trainer.storage_io.time.sleep", lambda _: None)
     with pytest.raises(PermissionError):
         atomic_json(path, {"state": "succeeded"})
     assert len(attempts) == 11

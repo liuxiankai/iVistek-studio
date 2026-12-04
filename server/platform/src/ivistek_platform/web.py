@@ -24,6 +24,7 @@ class WorkbenchFiles(StaticFiles):
                 "detection-records",
                 "stations",
                 "system",
+                "workspace",
             }:
                 raise
             response = await super().get_response("index.html", scope)
@@ -37,4 +38,5 @@ class WorkbenchFiles(StaticFiles):
 def mount_workbench(app: FastAPI, directory: Path) -> None:
     if not (directory / "index.html").is_file() or not (directory / "assets").is_dir():
         raise ValueError("正式网页尚未构建，请使用完整的服务端版本目录")
-    app.mount("/", WorkbenchFiles(directory=directory, html=True), name="workbench")
+    files = WorkbenchFiles(directory=directory, html=True)
+    app.mount("/", files, name="workbench")

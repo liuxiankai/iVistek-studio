@@ -8,6 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -75,9 +76,29 @@ class Node(Remote):
 
 
 class Web(Config):
-    # Remote user access will require authentication and HTTPS before widening this boundary.
     host: Literal["127.0.0.1", "::1"] = "127.0.0.1"
     port: int = Field(default=8100, ge=1024, le=65535)
+    # Retained for existing configuration files. Every platform requires login.
+    team_access: bool = Field(default=True, exclude=True)
+    public_origin: str | None = None
+
+    @model_validator(mode="after")
+    def check_public_origin(self) -> Self:
+        if self.public_origin is not None:
+            url = urlsplit(self.public_origin)
+            if (
+                url.scheme != "https"
+                or not url.hostname
+                or url.username is not None
+                or url.password is not None
+                or url.path
+                or url.query
+                or url.fragment
+                or self.public_origin != f"https://{url.netloc.lower()}"
+                or url.port == 0
+            ):
+                raise ValueError("公开网页须填写完整 HTTPS 来源，例如 https://studio.example.com")
+        return self
 
 
 class Deployment(Config):

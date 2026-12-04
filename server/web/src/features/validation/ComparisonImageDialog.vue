@@ -9,6 +9,9 @@ import ResultOverlay from './ResultOverlay.vue'
 import type { Comparison, ImageResult } from './api'
 const props = defineProps<{
   projectId: string
+  categoryId?: string
+  categoryLabel?: string
+  thresholdMode?: boolean
   comparison: Comparison
   imageId: string
   previous: boolean
@@ -56,11 +59,17 @@ watch(
 onUnmounted(() => controller?.abort())
 </script>
 <template>
-  <AppDialog title="同图模型对比" class="comparison-image-dialog" wide @close="emit('close')">
+  <AppDialog
+    :title="thresholdMode ? '同图阈值对比' : '同图模型对比'"
+    class="comparison-image-dialog"
+    wide
+    @close="emit('close')"
+  >
     <div class="dialog-body">
       <header class="panel-heading">
         <div>
           <h3>{{ details[0]?.filename ?? '正在加载图片' }}</h3>
+          <p v-if="categoryLabel">{{ categoryLabel }}</p>
           <p>左右画面同步缩放和拖动。虚线为标注；红色误检，橙色漏检，绿色正确。</p>
         </div>
         <div class="project-header-actions">
@@ -95,13 +104,21 @@ onUnmounted(() => controller?.abort())
       <div v-else class="comparison-canvases">
         <section v-for="(detail, index) in details" :key="index">
           <h4>
-            {{ index === 0 ? '基准模型' : '当前模型' }} ·
+            {{
+              thresholdMode
+                ? `阈值 ${(index === 0 ? comparison.baseline : comparison.candidate).options.confidence}`
+                : index === 0
+                  ? '基准模型'
+                  : '当前模型'
+            }}
+            ·
             {{ (index === 0 ? comparison.baseline : comparison.candidate).context.model_name }}
           </h4>
           <ResultOverlay
             v-model:view="view"
             :project-id="projectId"
             :detail="detail"
+            :category-id="categoryId"
             :categories="
               (index === 0 ? comparison.baseline : comparison.candidate).context.categories
             "

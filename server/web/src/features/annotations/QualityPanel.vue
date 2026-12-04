@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NTable } from 'naive-ui'
 import { request, message } from '../../lib/http'
 import { projectPath } from '../projects/api'
@@ -20,12 +20,18 @@ async function load() {
   }
 }
 onMounted(load)
+const categories = computed(() =>
+  [...(data.value?.categories ?? [])].sort(
+    (a, b) => b.objects - a.objects || a.name.localeCompare(b.name),
+  ),
+)
+const maxObjects = computed(() => categories.value[0]?.objects || 1)
 </script>
 <template>
   <div class="panel-heading">
     <div>
-      <h2>标注质量</h2>
-      <p>统计已保存的标注，点击状态进入工作台处理。越界框和无效类别在保存时拦截。</p>
+      <h2>数据质量</h2>
+      <p>选择标注状态，进入工作台查看对应图片。</p>
     </div>
     <NButton :loading="busy" @click="load">刷新检查</NButton>
   </div>
@@ -53,7 +59,7 @@ onMounted(load)
         查看问题图片</RouterLink
       ></NAlert
     >
-    <div class="table-wrap">
+    <div v-if="data.categories.length" class="table-wrap">
       <NTable :bordered="false"
         ><thead>
           <tr>
@@ -64,19 +70,51 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="category in data.categories" :key="category.id">
+          <tr v-for="category in categories" :key="category.id">
             <td>
               <span class="color-dot" :style="{ background: category.color }" />{{ category.name }}
             </td>
             <td>{{ category.description || '—' }}</td>
-            <td>{{ category.objects }}</td>
+            <td>
+              <div class="class-frequency">
+                <strong>{{ category.objects }}</strong
+                ><span aria-hidden="true"
+                  ><i
+                    :style="{
+                      width: `${(100 * category.objects) / maxObjects}%`,
+                      background: category.color,
+                    }"
+                /></span>
+              </div>
+            </td>
             <td>{{ category.images }}</td>
           </tr>
         </tbody></NTable
       >
     </div>
-    <p class="muted">
-      类别统计基于已保存的标注。同一张图片可能包含多个类别。“已标注”不代表已通过人工复核，请在训练前检查误标和漏标。
-    </p>
+    <p v-else class="muted">暂无类别统计。</p>
+    <p v-if="data.categories.length" class="muted">按已保存标注统计，同一张图片可计入多个类别。</p>
   </template>
 </template>
+<style scoped>
+.class-frequency {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.class-frequency strong {
+  min-width: 3ch;
+}
+.class-frequency span {
+  width: min(10vw, 150px);
+  height: 5px;
+  background: var(--surface-soft);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.class-frequency i {
+  display: block;
+  height: 100%;
+}
+</style>

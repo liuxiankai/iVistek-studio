@@ -13,6 +13,7 @@ from ivistek_platform.modules.annotations.service import (
     ClearAnnotationsInput,
 )
 from ivistek_platform.modules.api import routes
+from ivistek_platform.modules.data.recycle import RecycleBin
 from ivistek_platform.modules.projects.models import BusinessError, CategoryInput, ProjectInput
 from pydantic import ValidationError
 from test_projects_data import add_file, drain, png
@@ -116,8 +117,9 @@ def test_quality_counts_filters_and_deletion_guard(annotated):
     assert quality["categories"][0]["objects"] == quality["categories"][0]["images"] == 1
     assert data.images(project.id, "", "", 1, 48, "completed", "tiny")["total"] == 1
     assert data.images(project.id, "", "", 1, 48, "unannotated")["total"] == 0
-    with pytest.raises(BusinessError):
-        data.delete_image(project.id, image)
+    data.delete_image(project.id, image)
+
+    RecycleBin(data).restore(project.id, [image])
     projects.save_category(
         project.id,
         CategoryInput(name="valve_body", description="重命名阀体", color="#112233"),
@@ -131,8 +133,9 @@ def test_quality_counts_filters_and_deletion_guard(annotated):
     )
     assert annotations.quality(project.id)["states"]["empty"] == 1
     assert annotations.quality(project.id)["tiny_images"] == 0
-    with pytest.raises(BusinessError):
-        data.delete_image(project.id, image)
+    data.delete_image(project.id, image)
+
+    RecycleBin(data).restore(project.id, [image])
     annotations.save(
         project.id,
         image,

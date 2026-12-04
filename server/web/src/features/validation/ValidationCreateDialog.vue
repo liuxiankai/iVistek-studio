@@ -23,7 +23,8 @@ const form = ref<ValidationOptions>(
         ...source.options,
         request_id: crypto.randomUUID(),
         name: `${source.name.slice(0, 70)} ${props.comparisonBase ? '对比' : '重试'}`,
-        model_id: props.comparisonBase ? '' : source.model_id,
+        model_id: props.comparisonBase ? (props.modelId ?? '') : source.model_id,
+        comparison_base_id: props.comparisonBase?.id ?? null,
         dataset_id: source.dataset_id,
       }
     : {

@@ -6,6 +6,8 @@ from ...infrastructure.database import Database
 from .models import BusinessError, Category, CategoryInput, Project, ProjectInput, new_id, now
 
 PROJECT_SELECT = """SELECT p.*,
+ (SELECT i.id FROM images i WHERE i.project_id=p.id AND i.deleted_at IS NULL
+  ORDER BY i.created_at,i.id LIMIT 1) cover_image_id,
  (SELECT count(*) FROM images i WHERE i.project_id=p.id AND i.deleted_at IS NULL) image_count,
  (SELECT count(*) FROM categories c WHERE c.project_id=p.id) category_count FROM projects p"""
 
@@ -25,9 +27,22 @@ class Projects:
     def __init__(self, database: Database) -> None:
         self.db = database
 
-    def list_projects(self, search: str, archived: bool, page: int, size: int) -> dict[str, object]:
+    def list_projects(
+        self,
+        search: str,
+        archived: bool,
+        page: int,
+        size: int,
+        *,
+        workspace: str = "default",
+        member: str | None = None,
+    ) -> dict[str, object]:
         where = " WHERE p.archived=? AND instr(p.name_key,?)>0"
-        parameters = (int(archived), search.casefold())
+        where += " AND p.workspace_id=?"
+        parameters: list[object] = [int(archived), search.casefold(), workspace]
+        if member is not None:
+            where += " AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.user_id=?)"
+            parameters.append(member)
         with self.db.connect() as connection:
             total = connection.execute(
                 "SELECT count(*) FROM projects p" + where, parameters
@@ -50,12 +65,12 @@ class Projects:
                 raise BusinessError(404, "项目不存在")
             return Project.model_validate(dict(row))
 
-    def create(self, values: ProjectInput) -> Project:
+    def create(self, values: ProjectInput, workspace: str = "default") -> Project:
         identifier, timestamp = new_id(), now()
         try:
             with self.db.connect(write=True) as connection:
                 connection.execute(
-                    "INSERT INTO projects(id,name,name_key,description,task,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO projects(id,name,name_key,description,task,created_at,updated_at,workspace_id) VALUES (?,?,?,?,?,?,?,?)",
                     (
                         identifier,
                         values.name,
@@ -64,6 +79,7 @@ class Projects:
                         values.task,
                         timestamp,
                         timestamp,
+                        workspace,
                     ),
                 )
         except sqlite3.IntegrityError as error:

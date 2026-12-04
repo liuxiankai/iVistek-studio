@@ -3,7 +3,6 @@
 import hashlib
 import importlib.metadata
 import io
-import json
 import logging
 import re
 import subprocess
@@ -23,6 +22,8 @@ from ivistek_runtime.execution import worker_command
 from ivistek_runtime.rpc import authenticate
 from pydantic import ValidationError
 
+from .cleanup import TrainingStorage
+from .history import Progress
 from .processes import stop_process_tree
 from .storage import (
     MAX_BYTES,
@@ -59,6 +60,7 @@ class Training(rpc.TrainingServicer):
     def __init__(self, node: Node) -> None:
         self.node = node
         self.store = Store(node.data_dir)
+        self.storage = TrainingStorage(self.store)
         self.token = node.endpoint.token()
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -90,9 +92,16 @@ class Training(rpc.TrainingServicer):
     def HasBlob(self, request: pb.BlobKey, context: grpc.ServicerContext) -> pb.BlobPresence:
         self.auth(context)
         try:
-            return pb.BlobPresence(exists=self.store.blob(request.sha256).is_file())
+            with self.store.lock:
+                path = self.store.blob(request.sha256)
+                exists = path.is_file()
+                if exists:
+                    path.touch()  # Reserve recently reused resources across the upload/submit gap.
+                return pb.BlobPresence(exists=exists)
         except TrainerError as error:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OSError:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "训练资源暂不可读取或保留，请稍后重试")
 
     def Upload(
         self, request_iterator: Iterator[pb.BlobChunk], context: grpc.ServicerContext
@@ -106,8 +115,10 @@ class Training(rpc.TrainingServicer):
             if header is None or header.data or not 0 < header.size <= MAX_BYTES:
                 raise TrainerError("资源头或大小无效")
             destination = self.store.blob(header.sha256)
-            if destination.exists():
-                return pb.BlobKey(sha256=header.sha256)
+            with self.store.lock:
+                if destination.exists():
+                    destination.touch()
+                    return pb.BlobKey(sha256=header.sha256)
             checksum = hashlib.sha256()
             received = 0
             with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as output:
@@ -124,7 +135,9 @@ class Training(rpc.TrainingServicer):
                     output.write(chunk.data)
             if received != header.size or checksum.hexdigest() != header.sha256:
                 raise TrainerError("资源大小或内容校验失败")
-            temporary.replace(destination)
+            with self.store.lock:
+                temporary.replace(destination)
+                destination.touch()
             return pb.BlobKey(sha256=header.sha256)
         except TrainerError as error:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
@@ -133,6 +146,32 @@ class Training(rpc.TrainingServicer):
         finally:
             if temporary:
                 temporary.unlink(missing_ok=True)
+            self.upload_slot.release()
+
+    def InspectStorage(
+        self, request: pb.TrainingStorageRequest, context: grpc.ServicerContext
+    ) -> pb.TrainingStorageReply:
+        self.auth(context)
+        try:
+            return self.storage.inspect(list(request.job_ids))
+        except (TrainerError, ValueError) as error:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OSError:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "训练存储暂不可读取")
+
+    def CleanStorage(
+        self, request: pb.TrainingStorageClean, context: grpc.ServicerContext
+    ) -> pb.TrainingStorageResult:
+        self.auth(context)
+        if not self.upload_slot.acquire(blocking=False):
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "资源传输中，请稍后清理")
+        try:
+            return self.storage.clean(request, context.is_active)
+        except (TrainerError, ValueError) as error:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OSError:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "清理结果暂不可确认，请使用原请求重试")
+        finally:
             self.upload_slot.release()
 
     def reply(self, job: Job) -> pb.TrainingJob:
@@ -155,6 +194,10 @@ class Training(rpc.TrainingServicer):
             log_tail=tail,
             artifact_sha256=job.artifact_sha256,
             artifact_size=job.artifact_size,
+            history=[pb.TrainingEpoch(**item.model_dump()) for item in job.progress.history],
+            best_epoch=job.progress.best_epoch,
+            runtime=job.progress.runtime,
+            final_evaluated=job.progress.final_evaluated,
         )
 
     def Submit(self, request: pb.TrainingSpec, context: grpc.ServicerContext) -> pb.TrainingJob:
@@ -304,16 +347,17 @@ class Training(rpc.TrainingServicer):
     def update_progress(self, job_id: str) -> None:
         path = self.store.directory(job_id) / "progress.json"
         try:
-            progress = json.loads(path.read_text(encoding="utf-8"))
+            progress = Progress.model_validate_json(path.read_text(encoding="utf-8"))
         except (FileNotFoundError, PermissionError):
             # Progress is telemetry: a concurrent atomic replacement must never kill
             # the worker. The next poll reads the latest complete snapshot.
             return
         with self.store.lock:
             job = self.store.get(job_id)
-            if (job.epoch, job.metrics) == (progress["epoch"], progress["metrics"]):
+            if job.progress == progress:
                 return
-            job.epoch, job.metrics = progress["epoch"], progress["metrics"]
+            job.epoch, job.metrics = progress.epoch, progress.metrics
+            job.progress = progress
             self.store.save(job)
 
     def run(self) -> None:

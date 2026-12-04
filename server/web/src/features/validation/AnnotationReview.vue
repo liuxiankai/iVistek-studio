@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { NAlert, NButton, NInput, NTag } from 'naive-ui'
+import { NAlert, NButton, NCheckbox, NInput, NTag } from 'naive-ui'
 import { request, message } from '../../lib/http'
 import { projectPath } from '../projects/api'
 import ValidationImageDialog from './ValidationImageDialog.vue'
@@ -10,16 +10,24 @@ const props = defineProps<{
   projectId: string
   image: ReviewImage
   revision: number
+  sourceCategory?: string
+  emptyDraft: boolean
   readonly: boolean
   prepare: (complete: boolean) => Promise<number | null>
 }>()
-const emit = defineEmits<{ busy: [value: boolean]; updated: [image: ReviewImage]; reload: [] }>()
+const emit = defineEmits<{
+  busy: [value: boolean]
+  updated: [image: ReviewImage]
+  reload: []
+  next: []
+}>()
 const note = ref(''),
   error = ref(''),
   busy = ref(false),
   saved = ref(''),
   sourceRun = ref<ValidationRun | null>(null),
   loadingSource = ref(false)
+const advance = ref(false)
 const controller = new AbortController()
 const status = computed(() =>
   props.image.review.status !== 'pending' &&
@@ -43,6 +51,7 @@ async function update(value: 'confirmed' | 'corrected' | 'pending') {
   emit('busy', true)
   error.value = ''
   saved.value = ''
+  let completed = false
   try {
     const revision = await props.prepare(value !== 'pending')
     if (revision === null) {
@@ -64,6 +73,7 @@ async function update(value: 'confirmed' | 'corrected' | 'pending') {
     )
     emit('updated', image)
     await nextTick()
+    completed = value !== 'pending'
     saved.value = value === 'pending' ? '已重新加入待复核' : '复核结果已保存，可继续下一张'
   } catch (cause) {
     if (!controller.signal.aborted) error.value = message(cause)
@@ -71,6 +81,7 @@ async function update(value: 'confirmed' | 'corrected' | 'pending') {
     busy.value = false
     emit('busy', false)
   }
+  if (completed && advance.value) emit('next')
 }
 async function source() {
   const imageId = props.image.id
@@ -96,19 +107,18 @@ onUnmounted(() => controller.abort())
       <NTag size="small" :type="status === 'pending' ? 'warning' : 'success'">{{
         reviewLabels[status]
       }}</NTag
-      ><strong>{{ image.review.run_name }}</strong
+      ><strong :title="image.review.run_name">{{ image.review.model_name }}</strong
       ><span>原验证：误检 {{ image.review.fp }} · 漏检 {{ image.review.fn }}</span
       ><NButton size="small" :loading="loadingSource" :disabled="busy" @click="source"
         >查看原验证画面</NButton
       >
     </div>
     <p>
-      正在编辑当前工作区标注。原验证使用
-      {{ image.review.dataset_name }} 的固定标注；修正后需创建新数据集版本。{{
-        image.review.stale || revision !== image.review.annotation_revision
-          ? '标注已更新，需要再次确认复核结果。'
-          : ''
-      }}
+      来源数据集 {{ image.review.dataset_name }} · 当前编辑工作区标注<span
+        v-if="image.review.stale || revision !== image.review.annotation_revision"
+      >
+        · 标注已更新，请再次复核</span
+      >
     </p>
     <div class="review-actions">
       <NInput
@@ -127,10 +137,11 @@ onUnmounted(() => controller.abort())
       ><NButton v-if="status !== 'pending'" :disabled="readonly || busy" @click="update('pending')"
         >重新复核</NButton
       >
+      <NCheckbox v-if="!readonly || busy" v-model:checked="advance" :disabled="busy"
+        >保存后打开下一张待复核图</NCheckbox
+      >
     </div>
-    <p class="muted">
-      确认复核时会保存当前标注及独立的复核结果；没有目标框时同时确认图片为无目标。
-    </p>
+    <p v-if="emptyDraft" class="muted">确认复核时会保存标注；空标注将标记为无目标。</p>
     <NAlert v-if="error" type="error" :show-icon="false" role="alert"
       >{{ error }}
       <NButton size="tiny" :disabled="busy" @click="emit('reload')"
@@ -143,6 +154,7 @@ onUnmounted(() => controller.abort())
     v-if="sourceRun"
     :project-id="projectId"
     :run="sourceRun"
+    :category-id="sourceCategory"
     :image-id="image.id"
     :previous="false"
     :next="false"
@@ -151,11 +163,11 @@ onUnmounted(() => controller.abort())
 </template>
 <style scoped>
 .annotation-review {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px 16px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .review-description,
 .review-actions {

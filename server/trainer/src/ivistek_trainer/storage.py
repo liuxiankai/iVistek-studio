@@ -3,14 +3,15 @@
 import hashlib
 import json
 import re
-import tempfile
 import threading
-import time
 from pathlib import Path, PurePosixPath
 from typing import Literal
 from zipfile import ZipFile
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .history import Progress
+from .storage_io import atomic_json as atomic_json
 
 MAX_BYTES = 10 * 1024**3
 TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
@@ -35,28 +36,6 @@ def digest_key(value: str) -> str:
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def atomic_json(path: Path, value: object) -> None:
-    payload = json.dumps(value, ensure_ascii=False, allow_nan=False)
-    with tempfile.NamedTemporaryFile(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
-    ) as output:
-        temporary = Path(output.name)
-        output.write(payload.encode("utf-8"))
-    try:
-        # Windows readers/antivirus may briefly hold a handle without delete sharing.
-        # Keep the previous complete document until replacement succeeds.
-        for attempt in range(11):
-            try:
-                temporary.replace(path)
-                break
-            except PermissionError as error:
-                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 10:
-                    raise
-                time.sleep(0.05)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 class Spec(BaseModel):
@@ -102,6 +81,7 @@ class Job(BaseModel):
     error: str = ""
     artifact_sha256: str = ""
     artifact_size: int = 0
+    progress: Progress = Field(default_factory=Progress)
 
 
 class Store:
@@ -115,6 +95,15 @@ class Store:
         (self.root / "jobs").mkdir(exist_ok=True)
         for path in (self.root / "jobs").glob("*/job.json"):
             job = Job.model_validate_json(path.read_text(encoding="utf-8"))
+            progress = path.with_name("progress.json")
+            if isinstance(job.spec, Spec) and progress.is_file():
+                try:
+                    job.progress = Progress.model_validate_json(
+                        progress.read_text(encoding="utf-8")
+                    )
+                    job.epoch, job.metrics = job.progress.epoch, job.progress.metrics
+                except PermissionError:
+                    pass  # Keep the last durable job snapshot if Windows briefly holds the file.
             if job.state in {"running", "cancelling"}:
                 job.state = "interrupted"
                 job.error = "任务进程中断，请重新创建任务；不会自动重复执行。"

@@ -82,51 +82,54 @@ watch(
       ref="launcher"
       type="button"
       class="assistant-launcher"
+      :class="{ 'annotation-launcher': route.path.endsWith('/annotate') }"
       aria-label="打开 AI 助手"
       @click="open"
     >
       <MessageSquare :size="21" /><span>AI 助手</span>
     </button>
   </Transition>
-  <Transition name="assistant-window">
-    <div
-      v-if="assistantWindow.mounted"
-      v-show="assistantWindow.open && !isStandalone"
-      ref="dialog"
-      class="assistant-window"
-      :class="{ expanded: assistantWindow.expanded }"
-      role="dialog"
-      :aria-modal="assistantWindow.expanded"
-      aria-label="AI 助手对话窗口"
-      tabindex="-1"
-      @keydown.stop="keyDown"
-      @click="followLink"
-    >
-      <AssistantPanel
-        :full="assistantWindow.expanded"
-        :visible="assistantWindow.open && !isStandalone"
-        :context-project-id="assistantWindow.projectId"
-        :context-project-name="projectName"
-        :images="assistantWindow.images"
-        :initial-thread="assistantWindow.thread"
-        @thread="assistantWindow.thread = $event"
-        @clear-context="clearContext"
+  <Teleport to="body">
+    <Transition name="assistant-window">
+      <div
+        v-if="assistantWindow.mounted"
+        v-show="assistantWindow.open && !isStandalone"
+        ref="dialog"
+        class="assistant-window"
+        :class="{ expanded: assistantWindow.expanded }"
+        role="dialog"
+        :aria-modal="assistantWindow.expanded"
+        aria-label="AI 助手对话窗口"
+        tabindex="-1"
+        @keydown.stop="keyDown"
+        @click="followLink"
       >
-        <template #window-controls>
-          <NButton
-            text
-            :aria-label="assistantWindow.expanded ? '缩小对话窗口' : '全屏对话'"
-            :title="assistantWindow.expanded ? '缩小' : '全屏'"
-            @click="assistantWindow.expanded = !assistantWindow.expanded"
-            ><component :is="assistantWindow.expanded ? Minimize2 : Maximize2" :size="17"
-          /></NButton>
-          <NButton text aria-label="收起 AI 助手" title="收起，后台任务继续" @click="close"
-            ><X :size="18"
-          /></NButton>
-        </template>
-      </AssistantPanel>
-    </div>
-  </Transition>
+        <AssistantPanel
+          :full="assistantWindow.expanded"
+          :visible="assistantWindow.open && !isStandalone"
+          :context-project-id="assistantWindow.projectId"
+          :context-project-name="projectName"
+          :images="assistantWindow.images"
+          :initial-thread="assistantWindow.thread"
+          @thread="assistantWindow.thread = $event"
+          @clear-context="clearContext"
+        >
+          <template #window-controls>
+            <NButton
+              text
+              :aria-label="assistantWindow.expanded ? '缩小对话窗口' : '全屏对话'"
+              :title="assistantWindow.expanded ? '缩小' : '全屏'"
+              @click="assistantWindow.expanded = !assistantWindow.expanded"
+              ><component :is="assistantWindow.expanded ? Minimize2 : Maximize2" :size="17"
+            /></NButton>
+            <NButton text aria-label="收起 AI 助手" title="收起，后台任务继续" @click="close"
+              ><X :size="18"
+            /></NButton>
+          </template>
+        </AssistantPanel>
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 <style scoped>
 .assistant-launcher {
@@ -154,6 +157,18 @@ watch(
 .assistant-launcher:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+.assistant-launcher.annotation-launcher {
+  position: static;
+  height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 12px;
+  box-shadow: none;
+}
+.annotation-launcher svg {
+  width: 15px;
+  height: 15px;
 }
 .assistant-window {
   position: fixed;

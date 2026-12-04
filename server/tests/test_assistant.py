@@ -487,25 +487,28 @@ def test_shared_config_is_locked_during_conversation_and_requests_share_budget(a
 
 def test_migration_preserves_old_threads_actions_and_combines_usage(tmp_path, monkeypatch):
     from ivistek_platform.infrastructure import database as module
-    from ivistek_platform.modules.projects.repository import Projects
 
     db = module.Database(tmp_path / "old.sqlite3")
     with monkeypatch.context() as patch:
         patch.setattr(module, "MIGRATIONS", tuple(m for m in module.MIGRATIONS if m[0] <= 25))
         db.migrate()
-    project = Projects(db).create(ProjectInput(name="Legacy"))
+    project_id = uuid4().hex
     thread, turn, action = (uuid4().hex for _ in range(3))
     with db.connect(write=True) as c:
         c.execute(
-            "INSERT INTO assistant_threads VALUES (?,?,?,?)", (thread, project.id, "History", now())
+            "INSERT INTO projects VALUES(?,'Legacy','legacy','','detect',0,?,?)",
+            (project_id, now(), now()),
+        )
+        c.execute(
+            "INSERT INTO assistant_threads VALUES (?,?,?,?)", (thread, project_id, "History", now())
         )
         c.execute(
             "INSERT INTO assistant_turns(id,thread_id,project_id,input_json,state,settings_revision,created_at) VALUES (?,?,?,?,'queued',1,?)",
-            (turn, thread, project.id, '{"message":"Hello","selected_images":[]}', now()),
+            (turn, thread, project_id, '{"message":"Hello","selected_images":[]}', now()),
         )
         c.execute(
             "INSERT INTO assistant_actions(id,turn_id,project_id,tool,arguments_json,preview_json,created_at) VALUES (?,?,?,'create_dataset','{}','{}',?)",
-            (action, turn, project.id, now()),
+            (action, turn, project_id, now()),
         )
         c.execute("INSERT INTO assistant_requests VALUES (?,?)", (uuid4().hex, now()))
         c.execute("INSERT INTO ai_requests VALUES (?,?)", (uuid4().hex, now()))
@@ -518,12 +521,12 @@ def test_migration_preserves_old_threads_actions_and_combines_usage(tmp_path, mo
         )
         migrated = c.execute("SELECT * FROM assistant_turns WHERE id=?", (turn,)).fetchone()
         assert migrated["state"] == "interrupted"
-        assert json.loads(migrated["input_json"])["context_project_id"] == project.id
+        assert json.loads(migrated["input_json"])["context_project_id"] == project_id
         assert (
             c.execute("SELECT project_id FROM assistant_actions WHERE id=?", (action,)).fetchone()[
                 0
             ]
-            == project.id
+            == project_id
         )
         assert c.execute("SELECT count(*) FROM ai_requests").fetchone()[0] == 2
         assert not c.execute("PRAGMA foreign_key_check").fetchall()

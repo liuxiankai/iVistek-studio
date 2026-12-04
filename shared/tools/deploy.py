@@ -26,10 +26,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, help="首次安装的配置模板；数据写入安装目录")
     parser.add_argument("--release", help="新版本名称；不覆盖已有版本")
     parser.add_argument(
+        "--prebuilt-web", action="store_true", help="使用发布包内已构建的服务端网页"
+    )
+    parser.add_argument(
         "--engine", action="store_true", help="服务端安装锁定的训练/推理引擎（CUDA 12.6）"
     )
     parser.add_argument("--account", default="ivistek", help="生成 Linux 自启配置的运行账户")
     args = parser.parse_args(argv)
+    if args.prebuilt_web and (args.action not in {"install", "upgrade"} or args.side == "station"):
+        parser.error("--prebuilt-web 仅用于服务端安装或升级")
     if args.action == "install" and not (args.side and args.config and args.release):
         parser.error("install 需要 --side、--config 和 --release")
     if args.action == "upgrade" and not args.release:
@@ -40,7 +45,13 @@ def main(argv: list[str] | None = None) -> int:
         root = absolute(args.root)
         if args.action == "install":
             state = manager.install(
-                ROOT, root, args.side, args.release, args.config, engine=args.engine
+                ROOT,
+                root,
+                args.side,
+                args.release,
+                args.config,
+                engine=args.engine,
+                prebuilt_web=args.prebuilt_web,
             )
             autostart.generate(root, args.account)
             result: object = state.model_dump()
@@ -62,7 +73,9 @@ def main(argv: list[str] | None = None) -> int:
                 "logs": str(root / "logs"),
             }
         elif args.action == "upgrade":
-            result = manager.upgrade(ROOT, root, args.release).model_dump()
+            result = manager.upgrade(
+                ROOT, root, args.release, prebuilt_web=args.prebuilt_web
+            ).model_dump()
         elif args.action == "rollback":
             result = manager.rollback(root).model_dump()
         elif args.action == "recover":

@@ -6,12 +6,17 @@ export const router = createRouter({
   routes: [
     { path: '/', redirect: '/projects' },
     {
+      path: '/workspace',
+      component: () => import('./features/accounts/WorkspacePage.vue'),
+      meta: { title: '工作空间' },
+    },
+    {
       path: '/projects',
       component: () => import('./features/projects/ProjectList.vue'),
       meta: { title: '项目管理' },
     },
     {
-      path: '/projects/:projectId/:tab(images|categories|imports|quality|datasets|training|validation|settings|ai-tasks)?',
+      path: '/projects/:projectId/:tab(images|recycle-bin|categories|imports|quality|datasets|training|validation|settings|ai-tasks)?',
       component: () => import('./features/projects/ProjectDetail.vue'),
       meta: { title: '项目详情' },
     },
@@ -51,6 +56,11 @@ export const router = createRouter({
       path: '/system/settings',
       component: () => import('./features/system/SystemSettings.vue'),
       meta: { title: '系统设置' },
+    },
+    {
+      path: '/system/storage',
+      component: () => import('./features/system/StoragePage.vue'),
+      meta: { title: '存储管理' },
     },
     {
       path: '/system',

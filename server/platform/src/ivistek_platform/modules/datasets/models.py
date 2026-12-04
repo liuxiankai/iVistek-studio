@@ -11,6 +11,7 @@ Split = Literal["train", "val", "test"]
 
 class DatasetOptions(Input):
     base_version_id: UUID | None = None
+    exclude_trashed: bool = False
     batch_ids: list[UUID] = Field(default_factory=list, max_length=100)
     train_percent: int = Field(default=80, ge=1, le=99)
     val_percent: int = Field(default=20, ge=1, le=99)
@@ -27,10 +28,15 @@ class DatasetOptions(Input):
 
 
 class DatasetCreate(DatasetOptions):
+    source_validation_id: UUID | None = None
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=1000)
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     request_id: UUID
+
+
+class DatasetDelete(Input):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class SnapshotImage(Input):

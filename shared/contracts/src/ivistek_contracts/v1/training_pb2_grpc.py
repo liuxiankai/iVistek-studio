@@ -75,6 +75,16 @@ class TrainingStub(object):
                 request_serializer=ivistek_dot_v1_dot_training__pb2.JobKey.SerializeToString,
                 response_deserializer=ivistek_dot_v1_dot_training__pb2.BlobChunk.FromString,
                 _registered_method=True)
+        self.InspectStorage = channel.unary_unary(
+                '/ivistek.v1.Training/InspectStorage',
+                request_serializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageRequest.SerializeToString,
+                response_deserializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageReply.FromString,
+                _registered_method=True)
+        self.CleanStorage = channel.unary_unary(
+                '/ivistek.v1.Training/CleanStorage',
+                request_serializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageClean.SerializeToString,
+                response_deserializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageResult.FromString,
+                _registered_method=True)
 
 
 class TrainingServicer(object):
@@ -129,6 +139,18 @@ class TrainingServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def InspectStorage(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CleanStorage(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_TrainingServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -171,6 +193,16 @@ def add_TrainingServicer_to_server(servicer, server):
                     servicer.Download,
                     request_deserializer=ivistek_dot_v1_dot_training__pb2.JobKey.FromString,
                     response_serializer=ivistek_dot_v1_dot_training__pb2.BlobChunk.SerializeToString,
+            ),
+            'InspectStorage': grpc.unary_unary_rpc_method_handler(
+                    servicer.InspectStorage,
+                    request_deserializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageRequest.FromString,
+                    response_serializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageReply.SerializeToString,
+            ),
+            'CleanStorage': grpc.unary_unary_rpc_method_handler(
+                    servicer.CleanStorage,
+                    request_deserializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageClean.FromString,
+                    response_serializer=ivistek_dot_v1_dot_training__pb2.TrainingStorageResult.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -390,6 +422,60 @@ class Training(object):
             '/ivistek.v1.Training/Download',
             ivistek_dot_v1_dot_training__pb2.JobKey.SerializeToString,
             ivistek_dot_v1_dot_training__pb2.BlobChunk.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def InspectStorage(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ivistek.v1.Training/InspectStorage',
+            ivistek_dot_v1_dot_training__pb2.TrainingStorageRequest.SerializeToString,
+            ivistek_dot_v1_dot_training__pb2.TrainingStorageReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CleanStorage(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ivistek.v1.Training/CleanStorage',
+            ivistek_dot_v1_dot_training__pb2.TrainingStorageClean.SerializeToString,
+            ivistek_dot_v1_dot_training__pb2.TrainingStorageResult.FromString,
             options,
             channel_credentials,
             insecure,

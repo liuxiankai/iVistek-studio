@@ -560,7 +560,7 @@ def test_independent_station_captures_for_detection_without_preview(live, node, 
             repository.finish(run["id"], "stopped")
             assert runtime.latest(run["id"]) is None
             wait_until(lambda: not list((capture_root / "capture").iterdir()))
-            assert all(not child.is_running() for child in children)
+            wait_until(lambda: all(not child.is_running() for child in children), seconds=8)
         finally:
             children.extend(psutil.Process(process.pid).children(recursive=True))
             process.terminate()

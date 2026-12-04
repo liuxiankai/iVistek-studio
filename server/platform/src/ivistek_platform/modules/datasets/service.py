@@ -5,15 +5,19 @@ import json
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from typing import cast
 
 from pydantic import ValidationError
 
 from ...infrastructure.database import Database
-from ..annotations.service import Box
+from ..annotations.service import Box, box_contents
+from ..data.references import VERSION_QUERY, reference_page
 from ..data.storage import ImageFiles
 from ..projects.models import BusinessError, new_id, now
 from ..projects.repository import require_project
+from .deletion import impact
 from .models import DatasetCreate, DatasetOptions, SnapshotCategory, SnapshotImage, Split
+from .review_preview import review_preview
 from .splits import assign_groups
 
 MAX_IMAGES = 10000
@@ -33,6 +37,10 @@ class Plan:
     fingerprint: str
     report: dict[str, object]
     errors: list[str]
+    base_images: dict[str, SnapshotImage]
+    base_splits: dict[str, Split]
+    changed: set[str]
+    trashed: set[str]
 
 
 class Datasets:
@@ -56,7 +64,8 @@ class Datasets:
         require_project(connection, project_id)
         errors: list[str] = []
         warnings: list[str] = []
-        old_images: dict[str, dict[str, object]] = {}
+        old_images: dict[str, SnapshotImage] = {}
+        base_splits: dict[str, Split] = {}
         old_categories: list[SnapshotCategory] = []
         inherited: dict[str, Split] = {}
         if options.base_version_id:
@@ -65,7 +74,10 @@ class Datasets:
             for row in connection.execute(
                 "SELECT * FROM dataset_images WHERE version_id=?", (base_id,)
             ):
-                old_images[row["image_id"]] = json.loads(row["snapshot_json"])
+                old_images[row["image_id"]] = SnapshotImage.model_validate_json(
+                    row["snapshot_json"]
+                )
+                base_splits[row["image_id"]] = row["split"]
                 inherited[row["source_group"]] = row["split"]
             old_categories = [
                 SnapshotCategory.model_validate_json(row[0])
@@ -104,7 +116,22 @@ class Datasets:
         if len(ready) > MAX_IMAGES:
             raise BusinessError(422, "单个版本最多 10000 张图片，请按导入批次缩小范围")
         selected_ids = {row["id"] for row in ready}
-        if not old_images.keys() <= selected_ids:
+        trashed = {
+            row[0]
+            for row in connection.execute(
+                "SELECT id FROM images WHERE project_id=? AND deleted_at IS NOT NULL", (project_id,)
+            )
+        } & old_images.keys()
+        if trashed:
+            names = [old_images[key].filename for key in sorted(trashed)]
+            message = f"基础版本有 {len(trashed)} 张图片在回收站：" + "、".join(names[:10])
+            if options.exclude_trashed:
+                warnings.append(
+                    message + "；已从新版本排除，旧版本不变。若涉及验证／测试集，评估基准已变化。"
+                )
+            else:
+                errors.append(message + "；请恢复图片，或勾选排除回收站图片后重新检查。")
+        if not (old_images.keys() - trashed) <= selected_ids:
             errors.append(
                 "基础版本中有图片已变为未标注，请补充标注或明确标记无目标后再创建迭代版本。"
             )
@@ -237,12 +264,15 @@ class Datasets:
         if any(len(items) > 1 for items in groups.values()):
             warnings.append("同源视频帧整体分组，实际划分比例可能与设定比例不同。")
         current_snapshots = {image.id: image.model_dump(mode="json") for image in images}
-        changed = [
-            identifier
-            for identifier in old_images
-            if identifier in current_snapshots
-            and old_images[identifier] != current_snapshots[identifier]
-        ]
+        changed = {
+            image.id
+            for image in images
+            if (source := old_images.get(image.id)) is not None
+            and (
+                source.state != image.state
+                or box_contents(source.objects) != box_contents(image.objects)
+            )
+        }
         evaluation_changed = sum(1 for identifier in changed if splits[identifier] != "train")
         evaluation_added = (
             sum(1 for image in images if image.id not in old_images and splits[image.id] != "train")
@@ -297,15 +327,58 @@ class Datasets:
                 }
             ).encode()
         ).hexdigest()
-        return Plan(images, categories, source_groups, splits, fingerprint, report, errors)
+        return Plan(
+            images,
+            categories,
+            source_groups,
+            splits,
+            fingerprint,
+            report,
+            errors,
+            old_images,
+            base_splits,
+            changed,
+            trashed,
+        )
 
-    def preview(self, project_id: str, options: DatasetOptions) -> dict[str, object]:
+    @staticmethod
+    def check_review_source(
+        connection: sqlite3.Connection, project_id: str, options: DatasetOptions, run_id: str
+    ) -> None:
+        source = connection.execute(
+            "SELECT dataset_id FROM validation_runs WHERE project_id=? AND id=?",
+            (project_id, run_id),
+        ).fetchone()
+        if source is None:
+            raise BusinessError(404, "来源验证不存在")
+        if not options.base_version_id or options.base_version_id.hex != source["dataset_id"]:
+            raise BusinessError(409, "请使用来源验证的数据集版本")
+
+    def preview(
+        self,
+        project_id: str,
+        options: DatasetOptions,
+        review_run: str | None = None,
+        image_id: str | None = None,
+        fingerprint: str | None = None,
+    ) -> dict[str, object]:
         with self.db.connect() as connection:
+            if image_id and (not review_run or not fingerprint):
+                raise BusinessError(422, "查看图片对照需要来源验证和检查记录")
+            if review_run:
+                self.check_review_source(connection, project_id, options, review_run)
             plan = self.plan(connection, project_id, options)
-            return {"fingerprint": plan.fingerprint, "report": plan.report}
+            if fingerprint and fingerprint != plan.fingerprint:
+                raise BusinessError(409, "工作区已变化，请重新检查后再查看对照")
+            result: dict[str, object] = {"fingerprint": plan.fingerprint, "report": plan.report}
+            if review_run:
+                result.update(review_preview(connection, plan, review_run, image_id))
+            return result
 
     def create(self, project_id: str, values: DatasetCreate) -> dict[str, object]:
-        request_hash = hashlib.sha256(values.model_dump_json().encode()).hexdigest()
+        source_id = values.source_validation_id.hex if values.source_validation_id else None
+        payload = values.model_dump_json(exclude=None if source_id else {"source_validation_id"})
+        request_hash = hashlib.sha256(payload.encode()).hexdigest()
         options = DatasetOptions.model_validate(
             values.model_dump(include=set(DatasetOptions.model_fields))
         )
@@ -320,6 +393,8 @@ class Datasets:
                     if existing["request_hash"] != request_hash:
                         raise BusinessError(409, "创建请求编号已被使用，请重新检查后提交")
                     return self.summary(existing)
+                if source_id:
+                    self.check_review_source(connection, project_id, options, source_id)
                 plan = self.plan(connection, project_id, options)
                 if plan.fingerprint != values.fingerprint:
                     raise BusinessError(409, "数据或标注已变化，请重新运行检查后再创建版本")
@@ -327,7 +402,7 @@ class Datasets:
                     raise BusinessError(422, "版本检查未通过，请先处理阻止创建的问题")
                 identifier, timestamp = new_id(), now()
                 connection.execute(
-                    "INSERT INTO dataset_versions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO dataset_versions(id,project_id,name,name_key,description,base_version_id,request_id,request_hash,fingerprint,options_json,report_json,created_at,source_validation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         identifier,
                         project_id,
@@ -341,6 +416,7 @@ class Datasets:
                         options.model_dump_json(),
                         encoded(plan.report),
                         timestamp,
+                        source_id,
                     ),
                 )
                 connection.executemany(
@@ -384,6 +460,7 @@ class Datasets:
                 "name",
                 "description",
                 "base_version_id",
+                "source_validation_id",
                 "fingerprint",
                 "created_at",
             )
@@ -431,24 +508,65 @@ class Datasets:
                 "page_size": page_size,
             }
 
-    def delete(self, project_id: str, version_id: str) -> None:
+    def deletion_preview(self, project_id: str, version_id: str) -> dict[str, object]:
+        with self.db.connect() as connection:
+            project = require_project(connection, project_id)
+            version = self.require_version(connection, project_id, version_id)
+            result = impact(connection, self.files, project_id, version_id)
+            return result | {
+                "version_id": version_id,
+                "name": version["name"],
+                "archived": bool(project["archived"]),
+                "can_delete": bool(result["can_delete"] and not project["archived"]),
+            }
+
+    def references(self, project_id: str, version_id: str, page: int) -> dict[str, object]:
+        with self.db.connect() as connection:
+            self.require_version(connection, project_id, version_id)
+            return reference_page(connection, VERSION_QUERY, {"version": version_id}, page)
+
+    def delete(
+        self, project_id: str, version_id: str, fingerprint: str | None = None
+    ) -> dict[str, object]:
         with self.db.connect(write=True) as connection:
             require_project(connection, project_id, editable=True)
-            self.require_version(connection, project_id, version_id)
-            if connection.execute(
-                "SELECT 1 FROM validation_runs WHERE dataset_id=? LIMIT 1", (version_id,)
-            ).fetchone():
-                raise BusinessError(409, "模型验证记录引用了此数据集版本，不能删除")
-            if connection.execute(
-                "SELECT 1 FROM training_tasks WHERE dataset_id=? LIMIT 1", (version_id,)
-            ).fetchone():
-                raise BusinessError(409, "训练记录引用了此数据集版本，不能删除")
-            if connection.execute(
-                "SELECT 1 FROM dataset_versions WHERE base_version_id=? LIMIT 1", (version_id,)
-            ).fetchone():
-                raise BusinessError(409, "其他版本基于此版本创建，不能删除")
+            previous = connection.execute(
+                "SELECT fingerprint,result_json FROM dataset_deletions WHERE version_id=? AND project_id=?",
+                (version_id, project_id),
+            ).fetchone()
+            if previous:
+                if fingerprint is not None and previous["fingerprint"] != fingerprint:
+                    raise BusinessError(409, "此版本已被其他删除请求处理，请刷新")
+                return json.loads(previous["result_json"])
+            version = self.require_version(connection, project_id, version_id)
+            check = impact(connection, self.files, project_id, version_id)
+            if not check["can_delete"]:
+                references = reference_page(connection, VERSION_QUERY, {"version": version_id})
+                details = "；".join(
+                    f"{item['label']}引用：{item['name']}"
+                    for item in cast(list[dict[str, str]], references["items"])[:10]
+                )
+                raise BusinessError(
+                    409, f"其他版本或历史对象仍需保留，不能删除：{details}。请查看删除影响。"
+                )
+            if fingerprint is not None and fingerprint != check["fingerprint"]:
+                raise BusinessError(409, "图片回收状态或引用已变化，请重新预览并确认")
             connection.execute(
                 "DELETE FROM image_references WHERE owner_type='dataset_version' AND owner_id=?",
                 (version_id,),
             )
             connection.execute("DELETE FROM dataset_versions WHERE id=?", (version_id,))
+            result = {
+                "version_id": version_id,
+                "name": version["name"],
+                "reclaimable_images": check["reclaimable_images"],
+                "reclaimable_bytes": check["reclaimable_bytes"],
+                "reclaimable_complete": check["reclaimable_complete"],
+                "released_bytes": 0,
+                "recycle_href": f"/projects/{project_id}/recycle-bin?reclaimable=true",
+            }
+            connection.execute(
+                "INSERT INTO dataset_deletions VALUES (?,?,?,?,?)",
+                (version_id, project_id, check["fingerprint"], json.dumps(result), now()),
+            )
+            return result

@@ -8,9 +8,11 @@ import grpc
 from filelock import FileLock
 from ivistek_contracts.v1 import health_pb2 as messages
 from ivistek_contracts.v1 import health_pb2_grpc as protocol
+from ivistek_contracts.v1.storage_pb2_grpc import add_StorageServicer_to_server
 
 from .config import Node, Role
 from .rpc import OPTIONS, authenticate, bind
+from .storage import Storage
 
 
 class Health(protocol.HealthServicer):
@@ -50,6 +52,7 @@ def serve(
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=role) as pool:
             server = grpc.server(pool, options=OPTIONS, maximum_concurrent_rpcs=workers * 2)
             protocol.add_HealthServicer_to_server(handler, server)
+            add_StorageServicer_to_server(Storage(role, node), server)
             if register:
                 register(server)
             try:

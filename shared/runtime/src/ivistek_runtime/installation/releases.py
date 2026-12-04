@@ -36,7 +36,12 @@ def write_config(path: Path, config: Deployment) -> None:
 
 
 def prepare(
-    source: Path, root: Path, side: Literal["server", "station"], version: str, engine: bool
+    source: Path,
+    root: Path,
+    side: Literal["server", "station"],
+    version: str,
+    engine: bool,
+    prebuilt_web: bool = False,
 ) -> Path:
     source, root = absolute(source), absolute(root)
     if root == source or source.is_relative_to(root):
@@ -47,9 +52,23 @@ def prepare(
     if target.exists():
         raise MaintenanceError("版本目录已存在，请使用新版本名；不会覆盖旧环境。")
     uv = shutil.which("uv")
-    pnpm = shutil.which("pnpm") if side == "server" else None
-    if not uv or (side == "server" and not pnpm):
-        raise MaintenanceError("安装需要 uv；服务端构建网页还需要 pnpm 和 Node.js。")
+    if prebuilt_web:
+        dist = source / "server/web/dist"
+        if (
+            side != "server"
+            or not (dist / "index.html").is_file()
+            or not any((dist / "assets").glob("*.js"))
+        ):
+            raise MaintenanceError("预构建服务端包缺少网页入口或资源目录。")
+        for item in (dist.parent, dist, *dist.rglob("*")):
+            if item.is_symlink() or item.is_junction():
+                raise MaintenanceError("预构建网页包含链接。")
+    build_web = side == "server" and not prebuilt_web
+    pnpm = shutil.which("pnpm") if build_web else None
+    if not uv:
+        raise MaintenanceError("安装需要 uv。")
+    if build_web and not pnpm:
+        raise MaintenanceError("从源码构建服务端网页需要 pnpm 和 Node.js。")
     # Explicit source roots prevent runtime data or local credentials entering a release.
     excluded = {
         ".venv",
@@ -82,6 +101,8 @@ def prepare(
                 if item.is_symlink() or item.is_junction():
                     raise MaintenanceError("发布源码中包含链接，请使用普通文件的完整源码。")
         shutil.copytree(source / folder, target / folder, ignore=ignore)
+    if prebuilt_web:
+        shutil.copytree(source / "server/web/dist", target / "server/web/dist")
     env = {
         key: value
         for key, value in os.environ.items()

@@ -14,6 +14,8 @@ class ValidationCreate(Input):
     name: str = Field(min_length=1, max_length=80)
     model_id: UUID
     dataset_id: UUID
+    comparison_base_id: UUID | None = None
+    threshold_source_id: UUID | None = None
     split: Literal["val", "test"] = "val"
     confidence: float = Field(default=0.25, ge=0.001, le=1, allow_inf_nan=False)
     match_iou: float = Field(default=0.5, gt=0, le=1, allow_inf_nan=False)
@@ -22,6 +24,8 @@ class ValidationCreate(Input):
 
     @model_validator(mode="after")
     def size_multiple(self) -> "ValidationCreate":
+        if self.threshold_source_id and self.comparison_base_id:
+            raise ValueError("阈值分析与同条件模型对比不能同时指定")
         if self.image_size % 32:
             raise ValueError("输入尺寸必须是 32 的倍数")
         return self

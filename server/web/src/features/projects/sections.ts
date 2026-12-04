@@ -11,6 +11,7 @@ export const projectSections = [
       { tab: 'images', name: '图片数据' },
       { tab: 'imports', name: '导入记录' },
       { tab: 'quality', name: '数据质量' },
+      { tab: 'recycle-bin', name: '图片回收站' },
     ],
   },
   { id: 'categories', name: '类别与样例', tab: 'categories', icon: Tags, pages: [] },

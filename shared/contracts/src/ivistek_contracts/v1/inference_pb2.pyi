@@ -83,7 +83,14 @@ class Detection(_message.Message):
     def __init__(self, class_index: _Optional[int] = ..., confidence: _Optional[float] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., width: _Optional[float] = ..., height: _Optional[float] = ...) -> None: ...
 
 class Prediction(_message.Message):
-    __slots__ = ("names", "detections", "width", "height", "elapsed_ms", "limit_reached", "model_ms", "decode_ms")
+    __slots__ = ("names", "detections", "width", "height", "elapsed_ms", "limit_reached", "model_ms", "decode_ms", "runtime")
+    class RuntimeEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
     NAMES_FIELD_NUMBER: _ClassVar[int]
     DETECTIONS_FIELD_NUMBER: _ClassVar[int]
     WIDTH_FIELD_NUMBER: _ClassVar[int]
@@ -92,6 +99,7 @@ class Prediction(_message.Message):
     LIMIT_REACHED_FIELD_NUMBER: _ClassVar[int]
     MODEL_MS_FIELD_NUMBER: _ClassVar[int]
     DECODE_MS_FIELD_NUMBER: _ClassVar[int]
+    RUNTIME_FIELD_NUMBER: _ClassVar[int]
     names: _containers.RepeatedScalarFieldContainer[str]
     detections: _containers.RepeatedCompositeFieldContainer[Detection]
     width: int
@@ -100,4 +108,5 @@ class Prediction(_message.Message):
     limit_reached: bool
     model_ms: float
     decode_ms: float
-    def __init__(self, names: _Optional[_Iterable[str]] = ..., detections: _Optional[_Iterable[_Union[Detection, _Mapping]]] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., elapsed_ms: _Optional[float] = ..., limit_reached: bool = ..., model_ms: _Optional[float] = ..., decode_ms: _Optional[float] = ...) -> None: ...
+    runtime: _containers.ScalarMap[str, str]
+    def __init__(self, names: _Optional[_Iterable[str]] = ..., detections: _Optional[_Iterable[_Union[Detection, _Mapping]]] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., elapsed_ms: _Optional[float] = ..., limit_reached: bool = ..., model_ms: _Optional[float] = ..., decode_ms: _Optional[float] = ..., runtime: _Optional[_Mapping[str, str]] = ...) -> None: ...
