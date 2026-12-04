@@ -17,7 +17,9 @@ mkdir -p "$settings" "$stage/package"
 cd "$stage/package"
 tar -xzf "$artifact/server.tar.gz"
 revision=$(cat REVISION)
-cp deploy/server.toml deploy/supervisord.conf "$settings/"
+cp deploy/supervisord.conf "$settings/"
+# Keep the rehearsal RPC listeners outside Linux's ephemeral client port range.
+sed 's/:4510\([123]\)/:1810\1/g' deploy/server.toml > "$settings/server.toml"
 printf '%s\n' "$root" > "$settings/install-root"
 supervisord -c "$settings/supervisord.conf"
 bash deploy/apply-server.sh "$revision"
