@@ -147,7 +147,11 @@ def check(
                             probe_socket.setsockopt(
                                 socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1
                             )
+                        else:
+                            # Like the HTTP server, tolerate connections left in TIME_WAIT.
+                            probe_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         probe_socket.bind(address_info)
+                        probe_socket.listen(1)
                     except OSError:
                         probe_socket.close()
                     else:

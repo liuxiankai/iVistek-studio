@@ -229,6 +229,23 @@ def test_restore_rechecks_source_digest_and_existing_target_before_publication(
     assert not (empty.nodes["platform"].data_dir / "platform.sqlite3").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX server sockets use SO_REUSEADDR")
+def test_preflight_accepts_http_port_after_active_close(data, tmp_path):
+    config, _ = data
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", config.web.port))
+        listener.listen()
+        with socket.create_connection(listener.getsockname()) as client:
+            conn, _ = listener.accept()
+            conn.close()
+            assert client.recv(1) == b""
+    assert (
+        next(item for item in check(config, tmp_path) if item.name == "平台 HTTP 监听").state
+        == "pass"
+    )
+
+
 def test_preflight_reports_credentials_ports_locks_and_no_secret_values(data, tmp_path):
     config, _ = data
     with socket.socket() as listener:
