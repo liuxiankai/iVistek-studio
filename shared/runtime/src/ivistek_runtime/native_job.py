@@ -1,15 +1,15 @@
 """Kill owned Windows child processes if the launcher console is closed or crashes."""
 
 import ctypes
-import os
 import subprocess
+import sys
 from ctypes import wintypes
 
 
 class WindowsJob:
     def __init__(self) -> None:
         self.handle: int | None = None
-        if os.name != "nt":
+        if sys.platform != "win32":
             return
 
         class Basic(ctypes.Structure):
@@ -63,7 +63,7 @@ class WindowsJob:
             raise ctypes.WinError(ctypes.get_last_error())
 
     def assign(self, process: subprocess.Popen[bytes]) -> None:
-        if self.handle is None:
+        if sys.platform != "win32" or self.handle is None:
             return
         handle = self.kernel.OpenProcess(0x0101, False, process.pid)  # SET_QUOTA | TERMINATE
         if not handle:
@@ -75,6 +75,6 @@ class WindowsJob:
             self.kernel.CloseHandle(handle)
 
     def close(self) -> None:
-        if self.handle is not None:
+        if sys.platform == "win32" and self.handle is not None:
             self.kernel.CloseHandle(self.handle)
             self.handle = None

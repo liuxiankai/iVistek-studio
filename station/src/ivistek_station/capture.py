@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -10,7 +9,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from ivistek_contracts.v1 import station_pb2 as pb
-from ivistek_runtime.execution import worker_command
+from ivistek_runtime.execution import NO_WINDOW, worker_command
 from ivistek_runtime.media import Fragment, VideoBuffer
 
 from .capture_pipeline import Consumers
@@ -55,7 +54,7 @@ class Capture:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            creationflags=NO_WINDOW,
         )
         assert self.process.stdin is not None
         config = {

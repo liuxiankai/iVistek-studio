@@ -3,6 +3,7 @@
 import os
 import socket
 import ssl
+import sys
 import tempfile
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass
@@ -143,7 +144,7 @@ def check(
                 for family, kind, protocol, _, address_info in candidates:
                     probe_socket = socket.socket(family, kind, protocol)
                     try:
-                        if os.name == "nt":
+                        if sys.platform == "win32":
                             probe_socket.setsockopt(
                                 socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1
                             )

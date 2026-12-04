@@ -24,6 +24,7 @@ from filelock import FileLock, Timeout
 from ivistek_contracts.v1 import health_pb2 as messages
 from ivistek_contracts.v1 import health_pb2_grpc as protocol
 from ivistek_runtime.config import Deployment, Role, compose, load
+from ivistek_runtime.execution import NO_WINDOW
 from ivistek_runtime.rpc import connect, credentials
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,7 +56,7 @@ def preflight_listeners(config: Deployment, web_port: int | None) -> None:
                 for family, kind, protocol_number, _, target in candidates:
                     probe = socket.socket(family, kind, protocol_number)
                     try:
-                        if os.name == "nt":
+                        if sys.platform == "win32":
                             probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                         probe.bind(target)
                     except OSError as error:
@@ -170,7 +171,7 @@ def run(
                     ],
                     cwd=ROOT,
                     env={**os.environ, "PYTHONUTF8": "1"},
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    creationflags=NO_WINDOW,
                 )
             )
         deadline = time.monotonic() + 20
@@ -231,7 +232,7 @@ def run(
                     command,
                     cwd=ROOT / "server/web",
                     env=environment,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    creationflags=NO_WINDOW,
                 )
             )
             # Exercise the actual browser proxy, not just the Vite listener.

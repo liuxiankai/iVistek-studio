@@ -1,6 +1,12 @@
 """Worker launch commands for source development and compiled service executables."""
 
+import subprocess
 import sys
+
+if sys.platform == "win32":
+    NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    NO_WINDOW = 0
 
 
 def compiled() -> bool:

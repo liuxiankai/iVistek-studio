@@ -20,6 +20,7 @@ from uuid import uuid4
 from filelock import FileLock, Timeout
 
 from .config import Deployment, Endpoint, Node, Remote, Role, load
+from .execution import NO_WINDOW
 from .installation.releases import write_config
 from .installation.supervisor import (
     _drain,
@@ -179,7 +180,7 @@ def run_services(
                 env=env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=NO_WINDOW,
             )
             processes.append(process)
             job.assign(process)

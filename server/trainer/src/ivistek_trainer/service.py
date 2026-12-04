@@ -6,7 +6,6 @@ import io
 import logging
 import re
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -18,7 +17,7 @@ import grpc
 from ivistek_contracts.v1 import training_pb2 as pb
 from ivistek_contracts.v1 import training_pb2_grpc as rpc
 from ivistek_runtime.config import Node
-from ivistek_runtime.execution import worker_command
+from ivistek_runtime.execution import NO_WINDOW, worker_command
 from ivistek_runtime.rpc import authenticate
 from pydantic import ValidationError
 
@@ -296,7 +295,7 @@ class Training(rpc.TrainingServicer):
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            creationflags=NO_WINDOW,
         )
         assert process.stdout is not None and process.stdin is not None
         reader = threading.Thread(

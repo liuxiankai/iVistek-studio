@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import secrets
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -24,6 +25,8 @@ def valid(value: object) -> bool:
 
 def protect(data: bytes, *, decrypt: bool = False) -> bytes:
     """Windows DPAPI binds stored secrets to this OS account, without prompts."""
+    if sys.platform != "win32":
+        raise MaintenanceError("DPAPI 仅适用于 Windows。")
     from ctypes import wintypes
 
     class Blob(ctypes.Structure):

@@ -19,6 +19,7 @@ from filelock import FileLock, Timeout
 from ivistek_contracts.v1 import health_pb2, health_pb2_grpc
 
 from ..config import Deployment
+from ..execution import NO_WINDOW
 from ..maintenance.models import MaintenanceError
 from ..maintenance.preflight import check
 from ..rpc import connect
@@ -212,7 +213,7 @@ def run(root: Path, state: Installation | None = None, *, smoke: bool = False) -
                     env=env,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    creationflags=NO_WINDOW,
                 )
                 processes.append(process)
                 assert process.stdout is not None
