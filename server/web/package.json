@@ -5,34 +5,38 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vue-tsc --noEmit && vite build",
-    "typecheck": "vue-tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
     "lint": "eslint src && prettier --check src",
     "format": "prettier --write src",
     "test:ui": "playwright test"
   },
   "dependencies": {
-    "@lucide/vue": "1.67.0",
+    "@ant-design/pro-components": "3.1.14-2",
+    "@antv/x6": "^3.1.8",
+    "antd": "^6.7.3",
     "dompurify": "^3.5.0",
+    "lucide-react": "^0.577.0",
     "markdown-it": "^15.0.3",
-    "naive-ui": "^2.45.3",
-    "vue": "^3.5.13",
-    "vue-router": "^4.6.4"
+    "mobx": "^7.1.8",
+    "mobx-react-lite": "^5.1.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.56.0",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.18.0",
-    "@vitejs/plugin-vue": "^6.0.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
     "eslint": "^10.14.0",
-    "eslint-plugin-vue": "^10.5.1",
     "globals": "^16.5.0",
     "prettier": "^3.6.2",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.46.0",
-    "vite": "^7.1.0",
-    "vue-tsc": "^3.1.0"
+    "vite": "^7.1.0"
   },
   "packageManager": "pnpm@10.12.4",
   "engines": {

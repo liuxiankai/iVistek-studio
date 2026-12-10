@@ -1,4 +1,9 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import {
+  derive as computed,
+  afterMount as onMounted,
+  onDispose as onUnmounted,
+  state as ref,
+} from '../../lib/viewModel'
 import { getSystem, type Role, type Service } from './api'
 
 export function useSystem() {

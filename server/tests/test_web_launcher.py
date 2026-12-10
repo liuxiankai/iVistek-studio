@@ -30,15 +30,13 @@ def test_combined_launcher_owns_web_and_backend(root, tmp_path, stop_mode):
     ):
         pytest.skip("Install web dependencies to exercise the combined launcher")
     config = tmp_path / "server.toml"
-    station_config = tmp_path / "station.toml"
-    ports = {port: free_port() for port in (8100, 45101, 45102, 45103, 45104)}
-    for target in (config, station_config):
-        content = (root / "deploy" / target.name).read_text(encoding="utf-8")
-        for before, after in ports.items():
-            content = content.replace(str(before), str(after))
-        for side in ("server", "station"):
-            content = content.replace(f"../{side}/var/", f"{tmp_path.as_posix()}/{side}/")
-        target.write_text(content, encoding="utf-8")
+    ports = {port: free_port() for port in (8100, 45101, 45102, 45103)}
+    content = (root / "deploy/server.toml").read_text(encoding="utf-8")
+    for before, after in ports.items():
+        content = content.replace(str(before), str(after))
+    config.write_text(
+        content.replace("../server/var/", f"{tmp_path.as_posix()}/server/"), encoding="utf-8"
+    )
     launcher = root / "shared/tools/dev.py"
     web_port = free_port()
     command = [
@@ -46,8 +44,6 @@ def test_combined_launcher_owns_web_and_backend(root, tmp_path, stop_mode):
         str(launcher),
         "--config",
         str(config),
-        "--config",
-        str(station_config),
         "--web",
         "--web-port",
         str(web_port),
@@ -124,7 +120,7 @@ def test_combined_launcher_owns_web_and_backend(root, tmp_path, stop_mode):
             duplicate = subprocess.run(command, capture_output=True, env=environment, timeout=15)
             assert duplicate.returncode == 1
             assert process.poll() is None
-            # Starting one side separately must not interrupt the combined launcher.
+            # Starting the backend separately must not interrupt the combined launcher.
             overlap = subprocess.run(
                 [sys.executable, str(launcher), "--config", str(config)],
                 capture_output=True,

@@ -3,6 +3,7 @@
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
+from io import BytesIO
 from pathlib import Path
 
 import grpc
@@ -53,15 +54,20 @@ class InferenceClient:
             self.closed = True
         self.transport.close()
 
-    def info(self) -> dict[str, object]:
+    def info(self, *, include_gpu: bool = False) -> dict[str, object]:
         with self.connection() as channel:
             value = InferenceStub(channel).Info(
-                pb.InferenceEmpty(), timeout=5, metadata=credentials(self.endpoint)
+                pb.InferenceEmpty(include_gpu=include_gpu),
+                timeout=5,
+                metadata=credentials(self.endpoint),
             )
             return {
                 "installed": value.installed,
                 "engine_version": value.engine_version,
                 "message": value.message,
+                "gpus": [{"name": item.name, "memory_mib": item.memory_mib} for item in value.gpus]
+                if value.gpu_reported
+                else None,
             }
 
     def upload(self, path: Path, sha: str, cancelled: Callable[[], bool]) -> None:
@@ -86,11 +92,11 @@ class InferenceClient:
                 )
 
     def predict(
-        self, path: Path, spec: pb.PredictSpec, cancelled: Callable[[], bool]
+        self, path: Path | bytes, spec: pb.PredictSpec, cancelled: Callable[[], bool]
     ) -> pb.Prediction:
         def chunks() -> Iterator[pb.PredictChunk]:
             yield pb.PredictChunk(spec=spec)
-            with path.open("rb") as source:
+            with BytesIO(path) if isinstance(path, bytes) else path.open("rb") as source:
                 while chunk := source.read(1024**2):
                     if cancelled():
                         return
@@ -100,28 +106,6 @@ class InferenceClient:
             result = wait_call(
                 InferenceStub(channel).Predict.future(
                     chunks(), timeout=180, metadata=credentials(self.endpoint)
-                ),
-                cancelled,
-            )
-            assert isinstance(result, pb.Prediction)
-            return result
-
-    def predict_bytes(
-        self, content: bytes, spec: pb.PredictSpec, cancelled: Callable[[], bool]
-    ) -> pb.Prediction:
-        """Live frames stay in memory; transport and deadline remain explicit."""
-
-        def chunks() -> Iterator[pb.PredictChunk]:
-            yield pb.PredictChunk(spec=spec)
-            for offset in range(0, len(content), 1024**2):
-                if cancelled():
-                    return
-                yield pb.PredictChunk(data=content[offset : offset + 1024**2])
-
-        with self.connection() as channel:
-            result = wait_call(
-                InferenceStub(channel).Predict.future(
-                    chunks(), timeout=30, metadata=credentials(self.endpoint)
                 ),
                 cancelled,
             )

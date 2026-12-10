@@ -1,0 +1,239 @@
+.inspection-directory {
+  display: grid;
+  grid-template-columns: clamp(210px, 19%, 360px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.inspection-device-list {
+  max-height: 64vh;
+  overflow: auto;
+}
+.inspection-device-choice.ant-btn {
+  height: auto;
+  padding: 10px;
+  justify-content: start;
+  text-align: left;
+  white-space: normal;
+}
+.inspection-device-choice > .ant-flex {
+  min-width: 0;
+  max-width: 100%;
+}
+.inspection-device-choice[aria-pressed='true'],
+.inspection-device-avatar {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary);
+}
+.inspection-device-detail,
+.inspection-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inspection-device-detail .ant-segmented {
+  align-self: flex-start;
+}
+.inspection-device-detail .ant-segmented-item-icon {
+  vertical-align: middle;
+}
+.inspection-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.inspection-preset {
+  width: 100%;
+}
+.inspection-preset > .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+.inspection-preset .ant-typography-secondary {
+  flex: 1;
+  margin: 0;
+}
+.inspection-preset .ant-btn-link {
+  padding-inline-end: 0;
+}
+.inspection-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.inspection-name.ant-btn {
+  padding: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.inspection-editor-head {
+  margin-bottom: 16px;
+}
+.inspection-editor-name {
+  width: clamp(160px, 25vw, 440px);
+  font-size: 18px;
+  font-weight: 600;
+  padding-inline: 6px;
+}
+.inspection-editor {
+  display: grid;
+  grid-template-columns: clamp(142px, 13vw, 224px) minmax(0, 1fr) clamp(206px, 18vw, 330px);
+  gap: 12px;
+  height: max(510px, calc(100dvh - 198px));
+}
+.inspection-editor > * {
+  min-width: 0;
+  min-height: 0;
+}
+.inspection-inspector,
+.inspection-palette {
+  overflow: auto;
+}
+.inspection-inspector > .ant-card-body,
+.inspection-palette > .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.inspection-inspector .ant-input-number {
+  width: 100%;
+}
+.inspection-inspector .ant-btn img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+.inspection-inspector p {
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+}
+.inspection-inspector .inspection-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.inspection-inspector .ant-alert .ant-btn {
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  justify-content: space-between;
+}
+.inspection-palette .ant-typography-secondary {
+  font-size: 12px;
+  padding-inline: 6px;
+}
+.inspection-palette .ant-btn {
+  justify-content: start;
+  padding-inline: 6px;
+  height: auto;
+  min-height: 32px;
+  cursor: grab;
+}
+.inspection-node-caption {
+  display: grid;
+  text-align: start;
+}
+.inspection-node-caption small {
+  font-size: 11px;
+  color: var(--ant-color-text-secondary);
+}
+.inspection-palette .ant-btn:disabled {
+  cursor: default;
+}
+.inspection-palette .ant-btn svg:last-child {
+  margin-inline-start: auto;
+  color: var(--ant-color-text-quaternary);
+}
+.inspection-board {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--ant-border-radius-lg);
+  border: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-fill-quaternary);
+}
+.inspection-board:focus {
+  outline: none;
+}
+.inspection-board:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+}
+.inspection-surface {
+  position: absolute !important;
+  inset: 0;
+}
+.inspection-zoom {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  box-shadow: var(--ant-box-shadow-tertiary);
+}
+.inspection-picker {
+  position: absolute;
+  width: 158px;
+  box-shadow: var(--ant-box-shadow-secondary);
+  z-index: 3;
+}
+.inspection-picker > .ant-card-body {
+  padding: 4px;
+}
+.inspection-picker .ant-btn {
+  justify-content: start;
+}
+.inspection-board-empty {
+  position: absolute;
+  top: 45%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  pointer-events: none;
+}
+@media (max-width: 1050px) {
+  .inspection-editor {
+    grid-template-columns: 132px minmax(240px, 1fr);
+    height: auto;
+  }
+  .inspection-board,
+  .inspection-palette {
+    height: max(440px, 62vh);
+  }
+  .inspection-inspector {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 740px) {
+  .inspection-directory {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inspection-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inspection-palette {
+    height: auto;
+  }
+  .inspection-palette > .ant-card-body {
+    flex-flow: row wrap;
+  }
+}
+
+.inspection-option.ant-btn {
+  height: auto;
+  padding: 12px;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
+}
+.inspection-option > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inspection-option > svg:last-child {
+  margin-inline-start: auto;
+}

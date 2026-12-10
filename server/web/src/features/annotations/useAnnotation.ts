@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref } from 'vue'
+import { derive as computed, onDispose as onUnmounted, state as ref } from '../../lib/viewModel'
 import { HttpError, message, request } from '../../lib/http'
 import { platformAdmin, session } from '../accounts/session'
 import {

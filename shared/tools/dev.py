@@ -79,11 +79,10 @@ def preflight_listeners(config: Deployment, web_port: int | None) -> None:
 
 
 def interpreter(role: str) -> Path:
-    side = "station" if role == "station" else "server"
     binary = "Scripts/python.exe" if os.name == "nt" else "bin/python"
-    path = ROOT / side / ".venv" / binary
+    path = ROOT / "server" / ".venv" / binary
     if not path.is_file():
-        raise StartupError(f"缺少 {side} 的 Python 环境，请先在该目录执行 uv sync --frozen")
+        raise StartupError("缺少 server 的 Python 环境，请先在该目录执行 uv sync --frozen")
     return path
 
 
@@ -115,7 +114,7 @@ def stop_children(processes: list[subprocess.Popen[bytes]]) -> None:
 
 def web_command(config: Deployment, port: int) -> tuple[list[str], dict[str, str]]:
     if "platform" not in config.nodes:
-        raise StartupError("工位端不启动网页，请使用服务端网页入口")
+        raise StartupError("网页服务需要配置本机平台进程")
     node = shutil.which("node")
     vite = ROOT / "server/web/node_modules/vite/bin/vite.js"
     if not node or not vite.is_file():
@@ -269,29 +268,22 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--server", action="store_true", help="仅启动服务端配置")
-    selection.add_argument("--station", action="store_true", help="仅启动工位端配置")
     parser.add_argument(
         "--config",
         type=Path,
         action="append",
-        help="本机配置文件，可重复指定；默认同时读取服务端和工位端配置",
+        help="本机配置文件，可重复指定；默认读取服务端配置",
     )
     parser.add_argument("--stop", action="store_true")
     parser.add_argument("--web", action="store_true", help="同时启动网页开发服务")
     parser.add_argument("--web-port", type=int, default=5173, help="网页端口，默认 5173")
     args = parser.parse_args()
-    if args.config and (args.server or args.station):
-        parser.error("--config 不能与 --server 或 --station 同时使用")
+    if args.config and args.server:
+        parser.error("--config 不能与 --server 同时使用")
     if not 1024 <= args.web_port <= 65535:
         parser.error("网页端口须在 1024 到 65535 之间")
     try:
-        paths = args.config or (
-            [ROOT / "deploy/server.toml"]
-            if args.server
-            else [ROOT / "deploy/station.toml"]
-            if args.station
-            else [ROOT / "deploy/server.toml", ROOT / "deploy/station.toml"]
-        )
+        paths = args.config or [ROOT / "deploy/server.toml"]
         configs = [load(path) for path in paths]
         config = compose(configs)
         service_paths = {
@@ -333,7 +325,7 @@ def main() -> int:
     except (ValueError, OSError, RuntimeError) as error:
         # Pydantic errors can include raw config. Do not print them to a shared terminal.
         if isinstance(error, FileNotFoundError):
-            reason = "启动所需文件不存在，请检查配置文件及两端的依赖安装。"
+            reason = "启动所需文件不存在，请检查部署配置及本机服务的依赖安装。"
         elif isinstance(error, PermissionError):
             reason = "没有权限读取启动文件或写入运行目录，请检查文件权限。"
         elif isinstance(error, ValueError):

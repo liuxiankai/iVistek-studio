@@ -8,8 +8,15 @@ service Inference {
   rpc UploadModel (stream ModelChunk) returns (ModelKey);
   rpc Predict (stream PredictChunk) returns (Prediction);
 }
-message InferenceEmpty {}
-message InferenceInfo { bool installed = 1; string engine_version = 2; string message = 3; }
+message InferenceEmpty { bool include_gpu = 1; } // Only used as a request option for Info.
+message InferenceGpu { string name = 1; uint32 memory_mib = 2; }
+message InferenceInfo {
+  bool installed = 1;
+  string engine_version = 2;
+  string message = 3;
+  bool gpu_reported = 4;
+  repeated InferenceGpu gpus = 5;
+}
 message ModelKey { string sha256 = 1; }
 message ModelPresence { bool exists = 1; }
 // First chunk contains metadata only, subsequent chunks contain data only.
@@ -31,6 +38,24 @@ message Detection {
   double width = 5;
   double height = 6;
 }
+// Geometry is normalized to the oriented source image named by Prediction.
+// These result shapes are reserved for future model adapters.
+message MaskPoint { double x = 1; double y = 2; }
+message MaskContour { repeated MaskPoint points = 1; bool hole = 2; }
+message InstanceMask {
+  Detection instance = 1;
+  repeated MaskContour contours = 2;
+}
+message PoseKeypoint {
+  uint32 index = 1;
+  double x = 2;
+  double y = 3;
+  optional double confidence = 4;
+}
+message InstancePose {
+  Detection instance = 1;
+  repeated PoseKeypoint keypoints = 2;
+}
 message Prediction {
   repeated string names = 1;
   repeated Detection detections = 2;
@@ -43,4 +68,7 @@ message Prediction {
   double decode_ms = 8;
   // Bounded execution facts produced by the worker that made this prediction.
   map<string, string> runtime = 9;
+  string source_image_sha256 = 10;
+  repeated InstanceMask instance_masks = 11;
+  repeated InstancePose instance_poses = 12;
 }

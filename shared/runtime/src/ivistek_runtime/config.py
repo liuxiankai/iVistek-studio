@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Role = Literal["platform", "trainer", "inference", "station"]
+Role = Literal["platform", "trainer", "inference"]
 
 
 class Config(BaseModel):
@@ -104,6 +104,7 @@ class Web(Config):
 class Deployment(Config):
     nodes: dict[Role, Node]
     remotes: dict[Role, Remote] = Field(default_factory=dict)
+    device_inference: dict[str, Endpoint] = Field(default_factory=dict)
     web: Web = Field(default_factory=Web)
 
     def targets(self) -> dict[Role, Remote]:
@@ -113,15 +114,13 @@ class Deployment(Config):
     def check_ownership(self) -> Self:
         if not self.nodes:
             raise ValueError("至少需要一个本机服务")
+        if any(not re.fullmatch(r"[0-9a-f]{32}", key) for key in self.device_inference):
+            raise ValueError("设备推理连接须使用平台登记的设备 ID")
         if self.nodes.keys() & self.remotes.keys():
             raise ValueError("同一服务不能同时声明为本机服务和外部连接")
         targets_by_role = self.targets()
         if "platform" in self.nodes and not {"trainer", "inference"} <= targets_by_role.keys():
             raise ValueError("平台需要训练和推理服务的本机配置或外部连接")
-        if "station" in self.nodes and "platform" not in targets_by_role:
-            raise ValueError("工位需要平台连接")
-        if set(self.nodes) == {"station"} and set(self.remotes) != {"platform"}:
-            raise ValueError("工位仅连接平台，不配置训练或推理地址")
         targets = list(targets_by_role.values())
         if len({n.service_id for n in targets}) != len(targets) or len(
             {n.endpoint.address for n in targets}
@@ -142,9 +141,11 @@ def load(path: Path) -> Deployment:
     result = Deployment.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
     for node in result.nodes.values():
         node.data_dir = (path.parent / node.data_dir).resolve()
-    targets = list(result.targets().values())
-    for target in targets:
-        if tls := target.endpoint.tls:
+    endpoints = [t.endpoint for t in result.targets().values()] + list(
+        result.device_inference.values()
+    )
+    for endpoint in endpoints:
+        if tls := endpoint.tls:
             tls.ca = (path.parent / tls.ca).resolve()
             tls.certificate = (path.parent / tls.certificate).resolve()
             tls.key = (path.parent / tls.key).resolve()
@@ -156,6 +157,7 @@ def compose(configs: list[Deployment]) -> Deployment:
     nodes: dict[Role, Node] = {}
     remotes: dict[Role, Remote] = {}
     web = Web()
+    device_inference: dict[str, Endpoint] = {}
     for config in configs:
         for role, node in config.nodes.items():
             if role in nodes:
@@ -168,6 +170,7 @@ def compose(configs: list[Deployment]) -> Deployment:
             remotes[role] = remote
         if "platform" in config.nodes:
             web = config.web
+            device_inference = config.device_inference
     for role in nodes.keys() & remotes.keys():
         node, remote = nodes[role], remotes.pop(role)
         if (node.service_id, node.endpoint.address, node.endpoint.token_env) != (
@@ -176,4 +179,4 @@ def compose(configs: list[Deployment]) -> Deployment:
             remote.endpoint.token_env,
         ):
             raise ValueError("外部连接与同时启动的本机服务不匹配")
-    return Deployment(nodes=nodes, remotes=remotes, web=web)
+    return Deployment(nodes=nodes, remotes=remotes, web=web, device_inference=device_inference)

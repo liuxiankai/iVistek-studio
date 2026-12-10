@@ -1,3 +1,4 @@
+import { controlLabel } from './fixtures/control-label'
 import { expect, test } from '@playwright/test'
 import type { ModelExport } from '../src/features/training/api'
 
@@ -74,11 +75,11 @@ test('ONNX export retains retry ID, survives dialog reopen, downloads and cancel
   await page.goto(`/projects/${projectId}/training`)
   await page.getByRole('button', { name: '导出 ONNX', exact: true }).click()
   let dialog = page.getByRole('dialog', { name: '导出 ONNX' })
-  await expect(dialog.getByRole('textbox', { name: '输入尺寸', exact: true })).toHaveValue('320')
-  await dialog.getByRole('textbox', { name: '输入尺寸', exact: true }).fill('641')
-  await dialog.getByRole('switch', { name: '动态输入尺寸' }).click()
+  await expect(dialog.getByRole('spinbutton', { name: '输入尺寸', exact: true })).toHaveValue('320')
+  await dialog.getByRole('spinbutton', { name: '输入尺寸', exact: true }).fill('641')
+  await controlLabel(dialog.getByRole('switch', { name: '动态输入尺寸' })).click()
   await expect(dialog.getByRole('button', { name: '开始导出' })).toBeDisabled()
-  await dialog.getByRole('textbox', { name: '输入尺寸', exact: true }).fill('640')
+  await dialog.getByRole('spinbutton', { name: '输入尺寸', exact: true }).fill('640')
   await dialog.getByRole('button', { name: '开始导出' }).click()
   await expect(dialog.getByRole('alert').filter({ hasText: '连接中断' })).toBeVisible()
   await dialog.getByRole('button', { name: '开始导出' }).click()

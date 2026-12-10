@@ -13,7 +13,7 @@ static int fail(const wchar_t *message, int code, BOOL interactive) {
     if (interactive) {
         MessageBoxW(NULL,
             L"程序启动失败，请查看控制台中的详细原因。\n\n"
-            L"服务端首次启动会创建本机配置和凭据。工位端请先按 README.md 导入配对文件。\n\n"
+            L"服务端首次启动会创建本机配置和凭据。\n\n"
             L"请保留整个发布目录，不要单独移动或重命名 EXE。",
             L"iVistek Studio", MB_OK | MB_ICONERROR);
     }
@@ -41,10 +41,10 @@ int wmain(int argc, wchar_t **argv) {
     *filename = L'\0';
     wchar_t *extension = wcsrchr(role, L'.');
     if (extension) *extension = L'\0';
-    BOOL product = !wcscmp(role, L"iVistek-server") || !wcscmp(role, L"iVistek-station");
+    BOOL product = !wcscmp(role, L"iVistek-server");
     if (wcscmp(role, L"platform") && wcscmp(role, L"trainer") &&
-        wcscmp(role, L"inference") && wcscmp(role, L"station") && !product) {
-        return fail(L"Keep the original executable name: platform, trainer, inference or station.", 2, interactive);
+        wcscmp(role, L"inference") && !product) {
+        return fail(L"Keep the original executable name: platform, trainer or inference.", 2, interactive);
     }
     swprintf(python, PATH_CAP, L"%ls\\runtime\\python.exe", root);
     swprintf(library, PATH_CAP, L"%ls\\runtime\\python313.dll", root);

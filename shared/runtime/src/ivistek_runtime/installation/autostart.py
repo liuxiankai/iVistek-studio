@@ -19,7 +19,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 state = json.loads((root / "installation.json").read_text(encoding="utf-8"))
 version, side = state["active"], state["side"]
-if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", version) or side not in {"server", "station"}:
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", version) or side != "server":
     raise SystemExit("Invalid installation state")
 release = root / "releases" / version
 python = release / side / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")

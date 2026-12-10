@@ -1,4 +1,4 @@
-import { Images, Tags, Layers, ChartNoAxesCombined, ScanSearch } from '@lucide/vue'
+import { Images, Tags, Layers, ChartNoAxesCombined, ScanSearch, Settings2 } from 'lucide-react'
 
 // Existing URLs stay valid; grouping is independent of the page implementation.
 export const projectSections = [
@@ -27,6 +27,7 @@ export const projectSections = [
     ],
   },
   { id: 'ai-tasks', name: 'AI 任务', tab: 'ai-tasks', icon: ScanSearch, pages: [] },
+  { id: 'settings', name: '项目设置', tab: 'settings', icon: Settings2, pages: [] },
 ]
 
 export function projectSection(tab: string) {

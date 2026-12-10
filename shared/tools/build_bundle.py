@@ -130,14 +130,12 @@ def build(
     import ntpath
 
     if (
-        side not in {"server", "station"}
+        side != "server"
         or not VERSION.fullmatch(version)
         or version.endswith(".")
         or ntpath.isreserved(version)
     ):
         raise ValueError("Invalid side or version")
-    if engine and side != "server":
-        raise ValueError("The station never includes a model engine")
     if os.name != "nt" or Path(sys.prefix).resolve() != (ROOT / side / ".venv").resolve():
         raise RuntimeError(f"Run with uv run --no-sync from {side}/ on Windows")
     if (
@@ -146,16 +144,11 @@ def build(
         or compiler not in {"auto", "msvc", "zig"}
     ):
         raise ValueError("Unsupported build tools or options")
-    roles = ["platform", "trainer", "inference"] if side == "server" else ["station"]
+    roles = ["platform", "trainer", "inference"]
     requests = [
         f"ivistek-{role}" + ("[engine]" if engine and role in {"trainer", "inference"} else "")
         for role in roles
     ]
-    if side == "server":
-        for entry in metadata.entry_points(group="ivistek.scenes"):
-            if entry.dist is None:
-                raise RuntimeError("Plugin metadata is missing")
-            requests.append(entry.dist.name)
     selected = dependencies(requests)
     owned = sorted(name for name in selected if name.startswith("ivistek-"))
     for name in owned:
@@ -199,20 +192,11 @@ def build(
             template = (ROOT / "deploy" / f"{side}.toml").read_text(encoding="utf-8")
             template = template.replace(f"../{side}/var/", f"D:/iVistek/data/{side}/")
             (staging / "config.example.toml").write_text(template, encoding="utf-8")
-            if side == "server":
-                pnpm = shutil.which("pnpm")
-                if not pnpm:
-                    raise RuntimeError("pnpm is required to build the web interface")
-                subprocess.run([pnpm, "build"], cwd=ROOT / "server/web", check=True)
-                shutil.copytree(ROOT / "server/web/dist", staging / "web")
-            else:
-                shutil.copytree(
-                    ROOT / "station/src/ivistek_station/setup/static", staging / "setup"
-                )
-                (staging / "工位连接设置.cmd").write_text(
-                    '@echo off\n"%~dp0iVistek-station.exe" --setup %*\nif errorlevel 1 pause\n',
-                    encoding="ascii",
-                )
+            pnpm = shutil.which("pnpm")
+            if not pnpm:
+                raise RuntimeError("pnpm is required to build the web interface")
+            subprocess.run([pnpm, "build"], cwd=ROOT / "server/web", check=True)
+            shutil.copytree(ROOT / "server/web/dist", staging / "web")
             clean = {
                 key: value
                 for key, value in os.environ.items()
@@ -262,7 +246,7 @@ def build(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--side", required=True, choices=("server", "station"))
+    parser.add_argument("--side", required=True, choices=("server",))
     parser.add_argument("--version", required=True)
     parser.add_argument("--engine", action="store_true")
     parser.add_argument("--compiler", choices=("auto", "zig", "msvc"), default="auto")

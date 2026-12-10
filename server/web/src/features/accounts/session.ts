@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { derive as computed, state as ref } from '../../lib/viewModel'
 import { request, setRequestWorkspace } from '../../lib/http'
 
 export type SpaceRole = 'owner' | 'admin' | 'member'
@@ -22,6 +22,7 @@ interface Session {
   setup_required?: boolean
   can_setup?: boolean
   manages_platform?: boolean
+  can_use_inspection?: boolean
   user: string | null
   user_id?: string
   workspace?: string
@@ -35,6 +36,9 @@ export const manager = computed(
   () => space.value?.role === 'owner' || space.value?.role === 'admin',
 )
 export const platformAdmin = computed(() => session.value.manages_platform === true)
+export const canUseInspection = computed(
+  () => manager.value || session.value.can_use_inspection === true,
+)
 export const sessionError = ref('')
 export async function refreshSession() {
   try {

@@ -81,6 +81,7 @@ def worker(pipe: Pipe) -> None:
                     ),
                 )[0]
                 output = pb.Prediction(
+                    source_image_sha256=spec.image_sha256,
                     width=pixels.shape[1],
                     height=pixels.shape[0],
                     decode_ms=decode_ms,

@@ -1,0 +1,62 @@
+syntax = "proto3";
+package ivistek.v1;
+
+// Device -> platform. Each call supplies its device credential in RPC metadata.
+service DeviceLink {
+  rpc Sync(DeviceReport) returns (DevicePlan);
+  rpc Open(Cycle) returns (InspectionReply);
+  rpc Frame(InspectionFrame) returns (InspectionReply);
+  rpc Finish(Cycle) returns (InspectionReply);
+  rpc Snapshot(CameraSample) returns (InspectionAck);
+}
+// Controller -> device. Reuse request_id (UUID) when retrying the same operation.
+service InspectionControl {
+  rpc Start(Cycle) returns (InspectionReply);
+  rpc Finish(Cycle) returns (InspectionReply);
+  rpc Inspect(InspectionFrame) returns (InspectionReply);
+}
+message InspectionAck {}
+message DeviceGpu {
+  string name = 1;
+  optional uint32 utilization = 2;
+  optional uint64 used_mib = 3;
+  optional uint64 total_mib = 4;
+}
+message DeviceReport {
+  string device_id = 1;
+  double cpu_percent = 2;
+  uint64 memory_used = 3;
+  uint64 memory_total = 4;
+  repeated DeviceGpu gpus = 5;
+  map<string,uint32> applied = 6;
+}
+message CameraBinding { string id = 1; string source = 2; }
+message AppBinding {
+  string id = 1;
+  uint32 version = 2;
+  string camera_id = 3;
+  string mode = 4;
+  double sample_fps = 5;
+}
+message DevicePlan {
+  repeated CameraBinding cameras = 1;
+  repeated AppBinding applications = 2;
+  string snapshot_id = 3;
+  string snapshot_camera = 4;
+}
+message CameraSample { string device_id = 1; string snapshot_id = 2; bytes jpeg = 3; string error = 4; }
+message Cycle {
+  string application_id = 1;
+  string request_id = 2;
+  // Set by the agent when contacting the platform.
+  string device_id = 3;
+  uint32 version = 4;
+  string error = 5;
+}
+message InspectionFrame {
+  Cycle cycle = 1;
+  // Optional on controller Inspect: empty means capture the latest camera frame.
+  bytes image = 2;
+  uint32 sequence = 3;
+}
+message InspectionReply { string result_json = 1; }

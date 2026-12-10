@@ -21,7 +21,7 @@ from pathlib import Path
 from filelock import FileLock
 
 ROOT = Path(__file__).resolve().parents[2]
-ROLES = ("platform", "trainer", "inference", "station")
+ROLES = ("platform", "trainer", "inference")
 VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
 
@@ -29,12 +29,8 @@ def entry_source(role: str) -> str:
     if role not in ROLES:
         raise ValueError("Unknown service")
     worker = ""
-    if role in {"trainer", "station"}:
-        switch, module = (
-            ("--worker", "ivistek_trainer.worker")
-            if role == "trainer"
-            else ("--capture-worker", "ivistek_station.capture_worker")
-        )
+    if role == "trainer":
+        switch, module = "--worker", "ivistek_trainer.worker"
         worker = f'''
     if len(sys.argv) > 1 and sys.argv[1] == "{switch}":
         sys.argv.pop(1)
@@ -66,18 +62,9 @@ if __name__ == "__main__":
 
 def packages(role: str, engine: bool) -> tuple[list[str], list[str]]:
     modules = [f"ivistek_{role}", "ivistek_runtime", "ivistek_contracts"]
-    distributions = [name.replace("_", "-") for name in modules]
     if role == "platform":
-        modules.append("ivistek_plugin_sdk")
-        distributions.append("ivistek-plugin-sdk")
-        entries = list(importlib.metadata.entry_points(group="ivistek.scenes"))
-        if not entries:
-            raise RuntimeError("No installed scene plugins; refusing to publish an empty platform")
-        for entry in entries:
-            if entry.dist is None:
-                raise RuntimeError("Scene plugin distribution metadata is missing")
-            modules.append(entry.module.split(".")[0])
-            distributions.append(entry.dist.name)
+        modules.append("ivistek_inspection_rules")
+    distributions = [name.replace("_", "-") for name in modules]
     if engine:
         modules.extend(["ultralytics", "torchvision", "onnx"])
         distributions.extend(["ultralytics", "torch", "torchvision", "onnx"])
@@ -122,7 +109,7 @@ def audit(directory: Path) -> dict[str, dict[str, object]]:
 
 
 def stage_metadata(directory: Path, names: list[str]) -> None:
-    """Preserve plugin discovery without editable paths or build-machine metadata."""
+    """Copy distribution metadata without editable paths or build-machine metadata."""
     for name in names:
         distribution = importlib.metadata.distribution(name)
         target = directory / f"{name.replace('-', '_')}-{distribution.version}.dist-info"
@@ -172,7 +159,7 @@ def build(role: str, version: str, *, engine: bool, jobs: int, compiler: str) ->
         raise ValueError("Invalid build options")
     if not VERSION.fullmatch(version) or version.endswith(".") or ntpath.isreserved(version):
         raise ValueError("Invalid version name")
-    side = "station" if role == "station" else "server"
+    side = "server"
     lock_dir = ROOT / side / "var/build" / version
     lock_dir.mkdir(parents=True, exist_ok=True)
     with FileLock(lock_dir / f"{role}.lock", timeout=0):
@@ -180,7 +167,7 @@ def build(role: str, version: str, *, engine: bool, jobs: int, compiler: str) ->
 
 
 def compile_role(role: str, version: str, *, engine: bool, jobs: int, compiler: str) -> Path:
-    side = "station" if role == "station" else "server"
+    side = "server"
     if engine and role not in {"trainer", "inference"}:
         raise ValueError("Only trainer and inference builds accept --engine")
     if Path(sys.prefix).resolve() != (ROOT / side / ".venv").resolve():

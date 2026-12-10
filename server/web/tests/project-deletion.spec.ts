@@ -26,7 +26,7 @@ test('project deletion requires exact name, shows blockers, and removes recent n
         if (requests.length === 2)
           return route.fulfill({
             status: 409,
-            json: { message: '检测应用「工位一」仍引用此项目，请先修改方案或删除应用' },
+            json: { message: '项目仍有训练任务正在运行' },
           })
         return route.fulfill({ status: 202, json: { state: 'pending' } })
       }
@@ -48,7 +48,7 @@ test('project deletion requires exact name, shows blockers, and removes recent n
   await confirm.click()
   await expect(dialog.getByRole('alert').filter({ hasText: '后端尚未加载' })).toBeVisible()
   await confirm.click()
-  await expect(dialog.getByRole('alert').filter({ hasText: '工位一' })).toBeVisible()
+  await expect(dialog.getByRole('alert').filter({ hasText: '训练任务正在运行' })).toBeVisible()
   await confirm.click()
   await expect(page).toHaveURL(/\/projects$/)
   expect(requests).toEqual([{ name: project.name }, { name: project.name }, { name: project.name }])

@@ -74,11 +74,11 @@ def test_built_web_history_assets_missing_api_and_traversal(tmp_path, root):
 
     mount_workbench(app, tmp_path / "web")
     with TestClient(app) as client:
-        # Read the actual Vue route declarations so a new top-level page cannot
+        # Read the actual workspace route declarations so a new top-level page cannot
         # silently work in Vite but fail after packaging or browser refresh.
-        router = (root / "server/web/src/router.ts").read_text(encoding="utf-8")
-        menu_routes = re.findall(r"path:\s*'(/[^/:'?()]+)'", router)
-        assert "/detection-records" in menu_routes
+        router = (root / "server/web/src/lib/navigation.tsx").read_text(encoding="utf-8")
+        menu_routes = re.findall(r"'(/[^/:'?()]+)'\s*:", router)
+        assert "/projects" in menu_routes
         for route in (
             "/",
             "/projects",
@@ -86,12 +86,9 @@ def test_built_web_history_assets_missing_api_and_traversal(tmp_path, root):
             "/projects/p1/ai-tasks?job=example",
             "/projects/p1/assistant?conversation=example",
             "/assistant?conversation=example",
-            "/stations",
-            "/detection",
             "/system",
             "/system/settings",
             *menu_routes,
-            "/detection-records?outcome=fail&page=2",
         ):
             response = client.get(route)
             assert response.status_code == 200 and "workbench" in response.text, route

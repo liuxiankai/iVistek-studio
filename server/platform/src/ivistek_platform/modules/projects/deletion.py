@@ -4,6 +4,7 @@ import json
 import logging
 import shutil
 import threading
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -49,6 +50,28 @@ class ProjectDeletion:
             project = require_project(connection, project_id)
             if project["name"] != name:
                 raise BusinessError(409, "项目名称不匹配，请输入完整项目名称；名称变化时请刷新")
+            if connection.execute(
+                """WITH in_use(setup) AS (
+                       SELECT r.body FROM inspection_apps a JOIN inspection_devices d ON d.id=a.device_id
+                       JOIN inspection_releases r ON r.app_id=a.id WHERE d.workspace_id=? AND a.published>0
+                       AND (r.version=a.published OR r.version=json_extract(d.report,'$.applied."'||a.id||'"'))
+                       UNION ALL
+                       SELECT setup FROM inspection_cycles WHERE workspace_id=? AND version>0 AND state='open' AND updated>=?
+                   ), used_models(id) AS (
+                       SELECT json_extract(cond.value,'$.model_id') FROM in_use,json_each(in_use.setup,'$.definition.rules') rule,
+                           json_each(rule.value,'$.conditions') cond
+                       UNION ALL
+                       SELECT json_extract(n.value,'$.model_id') FROM in_use,json_each(in_use.setup,'$.definition.workflow.nodes') n
+                           WHERE json_extract(n.value,'$.kind')='detect'
+                   )
+                   SELECT 1 FROM used_models JOIN model_versions m ON m.id=used_models.id
+                   WHERE m.project_id=? LIMIT 1""",
+                (project["workspace_id"], project["workspace_id"], time.time() - 86400, project_id),
+            ).fetchone():
+                raise BusinessError(
+                    409,
+                    "现场检测正在使用本项目模型，请先结束工件，并在设备管理中撤回发布或切换到其他项目的模型",
+                )
             for table, states, label in PROJECT_JOBS:
                 if connection.execute(
                     f"SELECT 1 FROM {table} WHERE project_id=? AND state NOT IN {states} LIMIT 1",
@@ -60,21 +83,6 @@ class ProjectDeletion:
                 (project_id,),
             ).fetchone():
                 raise BusinessError(409, "助手正在提交操作，请完成后再删除项目")
-            for row in connection.execute(
-                "SELECT name,config_json FROM detection_apps WHERE deleted_at IS NULL"
-            ):
-                config = json.loads(row["config_json"])
-                if config.get("project_id") == project_id or any(
-                    plan.get("project_id") == project_id for plan in config.get("plans", [])
-                ):
-                    raise BusinessError(
-                        409, f"检测应用「{row['name']}」仍引用此项目，请先修改方案或删除应用"
-                    )
-            if connection.execute(
-                "SELECT 1 FROM detection_sessions WHERE state IN ('loading','waiting','running') AND json_extract(context_json,'$.project_id')=? LIMIT 1",
-                (project_id,),
-            ).fetchone():
-                raise BusinessError(409, "此项目仍有检测正在运行，请先停止检测")
             images = "SELECT id FROM images WHERE project_id=?"
             if connection.execute(
                 f"SELECT 1 FROM image_references WHERE image_id IN ({images}) AND owner_type NOT IN ('annotation','dataset_version') LIMIT 1",

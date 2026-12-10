@@ -1,4 +1,10 @@
-import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import {
+  afterMount as onMounted,
+  onDispose as onUnmounted,
+  state as ref,
+  observe as watch,
+  type Cell as Ref,
+} from '../../lib/viewModel'
 
 /** Page-local image selection. Only dragging changes selection; a click still previews. */
 export function useImageMarquee(
@@ -79,7 +85,7 @@ export function useImageMarquee(
     frame = requestAnimationFrame(tick)
   }
 
-  function start(event: PointerEvent) {
+  function start(event: PointerEvent | React.PointerEvent) {
     suppressClick = false
     if (
       !enabled() ||
@@ -91,8 +97,8 @@ export function useImageMarquee(
       return
     const target = event.target as HTMLElement
     if (
-      target.closest('.image-selection, a, input, [role="checkbox"]') ||
-      (target.closest('button') && !target.closest('.image-preview'))
+      target.closest('[data-image-selection], a, input, [role="checkbox"]') ||
+      (target.closest('button') && !target.closest('[data-image-preview]'))
     )
       return
     const bounds = grid.value.getBoundingClientRect()
@@ -110,7 +116,7 @@ export function useImageMarquee(
     }
   }
 
-  function move(event: PointerEvent) {
+  function move(event: PointerEvent | React.PointerEvent) {
     if (!gesture || event.pointerId !== gesture.pointer) return
     if (!enabled() || !(event.buttons & 1)) {
       cancel()
@@ -132,7 +138,7 @@ export function useImageMarquee(
     }
   }
 
-  function finish(event: PointerEvent) {
+  function finish(event: PointerEvent | React.PointerEvent) {
     if (!gesture || event.pointerId !== gesture.pointer) return
     gesture.clientX = event.clientX
     gesture.clientY = event.clientY
@@ -151,7 +157,7 @@ export function useImageMarquee(
     cancelAnimationFrame(frame)
   }
 
-  function click(event: MouseEvent) {
+  function click(event: MouseEvent | React.MouseEvent) {
     if (!suppressClick) return
     suppressClick = false
     event.preventDefault()

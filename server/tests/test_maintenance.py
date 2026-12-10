@@ -25,7 +25,7 @@ from ivistek_runtime.maintenance.preflight import check
 def data(tmp_path, monkeypatch):
     monkeypatch.setenv("IVISTEK_RPC_TOKEN", "maintenance-test-token-" + "a" * 32)
     nodes = {}
-    for role in ("platform", "trainer", "inference", "station"):
+    for role in ("platform", "trainer", "inference"):
         root = tmp_path / "original" / role
         root.mkdir(parents=True)
         nodes[role] = Node(
@@ -45,7 +45,6 @@ def data(tmp_path, monkeypatch):
     (platform / "images").mkdir()
     (platform / "images/样本.jpg").write_bytes(b"sample-image-bytes")
     (nodes["trainer"].data_dir / "best.pt").write_bytes(b"model-bytes" * 120000)
-    (nodes["station"].data_dir / "registration.key").write_text("c" * 64)
     yield config, connection
     connection.close()
 
@@ -66,7 +65,7 @@ def test_backup_wal_to_canonical_sqlite_and_restore_all_services(data, tmp_path)
     source = tmp_path / "backup"
     manifest = backup(config, source)
     assert manifest == verify(source)
-    assert {item.role for item in manifest.files} == {"platform", "trainer", "station"}
+    assert {item.role for item in manifest.files} == {"platform", "trainer"}
     assert not any(
         item.path.endswith(("-wal", "-shm", ".instance.lock")) for item in manifest.files
     )
@@ -80,7 +79,6 @@ def test_backup_wal_to_canonical_sqlite_and_restore_all_services(data, tmp_path)
     ) as connection:
         assert connection.execute("SELECT * FROM images").fetchall() == [("i1", "p1")]
         assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
-    assert (target.nodes["station"].data_dir / "registration.key").read_text() == "c" * 64
     assert all(not (node.data_dir / INCOMPLETE).exists() for node in target.nodes.values())
     with pytest.raises(MaintenanceError, match="空目录"):
         restore(target, source)
@@ -155,7 +153,7 @@ def test_case_collisions_wrong_identity_and_foreign_keys_are_rejected(data, tmp_
     root = tmp_path / "backup"
     backup(config, root)
     target = destination_config(config, tmp_path)
-    target.nodes["station"].service_id = "different-station"
+    target.nodes["trainer"].service_id = "different-trainer"
     with pytest.raises(MaintenanceError, match="service_id"):
         restore(target, root)
     assert not (tmp_path / "restored").exists()
@@ -262,7 +260,7 @@ def test_backup_refuses_symbolic_links(data, tmp_path):
     config, _ = data
     linked = config.nodes["trainer"].data_dir / "linked"
     try:
-        linked.symlink_to(config.nodes["station"].data_dir, target_is_directory=True)
+        linked.symlink_to(config.nodes["trainer"].data_dir, target_is_directory=True)
     except OSError:
         pytest.skip("Creating symlinks requires OS permissions")
     with pytest.raises(MaintenanceError, match="链接|联接"):
@@ -329,7 +327,6 @@ def test_wrapper_plan_and_restore_in_paths_with_spaces(data, tmp_path, root):
         assert json.loads(result.stdout)["ok"]
         if action == "plan":
             assert not (tmp_path / "new location").exists()
-    assert (target.nodes["station"].data_dir / "registration.key").read_text() == "c" * 64
     assert (
         target.nodes["platform"].data_dir / "images/样本.jpg"
     ).read_bytes() == b"sample-image-bytes"
@@ -377,15 +374,18 @@ def test_preflight_external_connection_checks_authentication_and_identity(
     data, tmp_path, monkeypatch, fault
 ):
     config, _ = data
-    node = config.nodes["platform"]
+    node = config.nodes["trainer"]
     remote = Remote(service_id=node.service_id, endpoint=node.endpoint.model_copy())
     if fault == "identity":
-        remote.service_id = "unexpected-platform"
+        remote.service_id = "unexpected-trainer"
     elif fault == "credential":
         remote.endpoint.token_env = "MAINTENANCE_BAD_TOKEN"
         monkeypatch.setenv("MAINTENANCE_BAD_TOKEN", "wrong-" + "b" * 32)
-    station = Deployment(nodes={"station": config.nodes["station"]}, remotes={"platform": remote})
-    with serve("platform", node):
-        results = check(station, tmp_path, connections=True)
-    external = next(item for item in results if item.name == "外部 platform")
+    separate = Deployment(
+        nodes={role: node for role, node in config.nodes.items() if role != "trainer"},
+        remotes={"trainer": remote},
+    )
+    with serve("trainer", node):
+        results = check(separate, tmp_path, connections=True)
+    external = next(item for item in results if item.name == "外部 trainer")
     assert external.state == ("fail" if fault else "pass")

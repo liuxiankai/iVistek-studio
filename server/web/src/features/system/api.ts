@@ -1,4 +1,4 @@
-export type Role = 'platform' | 'trainer' | 'inference' | 'station'
+export type Role = 'platform' | 'trainer' | 'inference'
 export type State = 'online' | 'offline' | 'unauthorized' | 'incompatible'
 export interface Service {
   role: Role
@@ -9,7 +9,7 @@ export interface Service {
 export interface System {
   services: Service[]
 }
-export const roles: Role[] = ['platform', 'trainer', 'inference', 'station']
+export const roles: Role[] = ['platform', 'trainer', 'inference']
 
 function isService(value: unknown): value is Service {
   if (typeof value !== 'object' || value === null) return false

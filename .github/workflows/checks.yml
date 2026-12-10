@@ -18,26 +18,40 @@ jobs:
         with:
           version: '0.10.9'
       - run: uv sync --frozen
-      - run: uv sync --frozen
-        working-directory: station
       - run: uv run ruff check --config pyproject.toml platform trainer inference plugins ../shared tests
       - run: uv run ruff format --check --config pyproject.toml platform trainer inference plugins ../shared tests
       - run: uv run mypy
-      - run: uv run ruff check .
-        working-directory: station
-      - run: uv run ruff format --check .
-        working-directory: station
-      - run: uv run mypy
-        working-directory: station
       - run: uv run python ../shared/tools/check_architecture.py
       - run: uv run python ../shared/tools/generate_protocols.py --check
+      - run: uv sync --project ../station --frozen
+      - run: uv run --project ../station ruff check ../station
+      - run: uv run --project ../station ruff format --check ../station
+      - run: uv run mypy
+        working-directory: station
       - name: Enable the x64 compiler for native launcher tests
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           arch: x64
       - run: uv run pytest
+  device-download:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.10.9'
+      - run: uv run --frozen --no-dev --with pyinstaller==6.17.0 python ../shared/tools/build_device_download.py
+        working-directory: station
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-download-${{ github.sha }}
+          path: server/web/src/features/inspection/downloads/ivistek-device-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
   web:
+    needs: device-download
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -47,8 +61,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.10.9'
-      - run: uv sync --frozen
-        working-directory: station
       - run: uv sync --frozen
         working-directory: server
       - uses: pnpm/action-setup@v4
@@ -60,6 +72,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: server/web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: device-download-${{ github.sha }}
+          path: server/web/src/features/inspection/downloads
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build

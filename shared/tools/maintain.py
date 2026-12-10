@@ -21,15 +21,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("check", "backup", "verify", "plan", "restore"))
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--server", action="store_true", help="服务端本机数据")
-    selection.add_argument("--station", action="store_true", help="工位端本机数据")
     parser.add_argument("--config", type=Path, action="append", help="自定义本机配置，可重复指定")
     parser.add_argument("--destination", type=Path, help="新备份目录；不覆盖旧备份")
     parser.add_argument("--source", type=Path, help="需要验证或恢复的备份目录")
     parser.add_argument("--connections", action="store_true", help="检查外部服务的认证健康连接")
     parser.add_argument("--json", action="store_true", help="输出可供脚本读取的 JSON")
     args = parser.parse_args(argv)
-    if args.config and (args.server or args.station):
-        parser.error("--config 不能与 --server/--station 同时使用")
+    if args.config and args.server:
+        parser.error("--config 不能与 --server 同时使用")
     if args.action == "backup" and not args.destination:
         parser.error("backup 需要 --destination")
     if args.action in {"verify", "plan", "restore"} and not args.source:
@@ -46,13 +45,7 @@ def main(argv: list[str] | None = None) -> int:
                 "bytes": sum(item.size for item in manifest.files),
             }
         else:
-            paths = args.config or (
-                [ROOT / "deploy/server.toml"]
-                if args.server
-                else [ROOT / "deploy/station.toml"]
-                if args.station
-                else [ROOT / "deploy/server.toml", ROOT / "deploy/station.toml"]
-            )
+            paths = args.config or [ROOT / "deploy/server.toml"]
             config = compose([load(path) for path in paths])
             if args.action == "check":
                 checks = check(config, ROOT, connections=args.connections)

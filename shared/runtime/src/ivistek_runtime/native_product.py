@@ -1,7 +1,6 @@
-"""Two product entry points for native bundles; service boundaries remain RPC."""
+"""Launch the packaged server processes and supervise the workbench."""
 
 import argparse
-import importlib
 import logging
 import logging.handlers
 import os
@@ -19,7 +18,7 @@ from uuid import uuid4
 
 from filelock import FileLock, Timeout
 
-from .config import Deployment, Endpoint, Node, Remote, Role, load
+from .config import Deployment, Endpoint, Node, Role, load
 from .execution import NO_WINDOW
 from .installation.releases import write_config
 from .installation.supervisor import (
@@ -31,35 +30,24 @@ from .installation.supervisor import (
 )
 from .maintenance.models import MaintenanceError
 from .maintenance.preflight import check
-from .native_credentials import export_pairing, prepare_credentials
+from .native_credentials import prepare_credentials
 from .native_job import WindowsJob
 
-Side = Literal["server", "station"]
+Side = Literal["server"]
 
 
 def default_config(bundle: Path, side: Side) -> Deployment:
-    roles: tuple[Role, ...] = (
-        ("platform", "trainer", "inference") if side == "server" else ("station",)
-    )
-    ports = {"platform": 45101, "trainer": 45102, "inference": 45103, "station": 45104}
+    roles: tuple[Role, ...] = ("platform", "trainer", "inference")
+    ports = {"platform": 45101, "trainer": 45102, "inference": 45103}
     nodes = {
         role: Node(
-            service_id=f"{role}-local" if role != "station" else f"station-{uuid4().hex[:12]}",
+            service_id=f"{role}-local",
             data_dir=bundle / "var" / role,
             endpoint=Endpoint(address=f"127.0.0.1:{ports[role]}"),
         )
         for role in roles
     }
-    return Deployment(
-        nodes=nodes,
-        remotes={
-            "platform": Remote(
-                service_id="platform-local", endpoint=Endpoint(address="127.0.0.1:45101")
-            )
-        }
-        if side == "station"
-        else {},
-    )
+    return Deployment(nodes=nodes)
 
 
 def configure(bundle: Path, side: Side, explicit: Path | None) -> tuple[Path, Deployment, Path]:
@@ -70,14 +58,9 @@ def configure(bundle: Path, side: Side, explicit: Path | None) -> tuple[Path, De
                 write_config(path, default_config(bundle, side))
                 print(f"已创建本机配置：{path}", flush=True)
     config = load(path)
-    roles = set(config.nodes)
-    if (side == "server" and ("platform" not in roles or "station" in roles)) or (
-        side == "station" and roles != {"station"}
-    ):
-        raise MaintenanceError(
-            "启动入口与配置所属端不一致。服务端只管理平台、训练、推理；工位端只管理工位。"
-        )
-    primary = config.nodes["platform" if side == "server" else "station"]
+    if "platform" not in config.nodes:
+        raise MaintenanceError("启动配置需要本机平台服务。")
+    primary = config.nodes["platform"]
     root = primary.data_dir / ".launcher"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     (root / "control").mkdir(exist_ok=True, mode=0o700)
@@ -154,7 +137,7 @@ def run_services(
     try:
         for sig in (signal.SIGINT, signal.SIGTERM):
             previous[sig] = signal.signal(sig, lambda *_: stopped.set())
-        for role in ("trainer", "inference", "platform", "station"):
+        for role in ("trainer", "inference", "platform"):
             if role not in config.nodes:
                 continue
             if stopped.is_set() or stop_path.exists():
@@ -223,20 +206,10 @@ def run_services(
 
 
 def main(side: Side, bundle: Path) -> int:
-    parser = argparse.ArgumentParser(
-        description="iVistek 服务端" if side == "server" else "iVistek 工位端"
-    )
+    parser = argparse.ArgumentParser(description="iVistek 服务端")
     parser.add_argument("--config", type=Path, help="外部配置文件；默认首次创建本机配置")
     parser.add_argument("--no-browser", action="store_true", help="不自动打开网页")
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument("--stop", action="store_true", help="正常停止此配置启动的服务")
-    if side == "server":
-        action.add_argument(
-            "--export-pairing", type=Path, help="导出工位配对文件（包含通信凭据，须妥善保管）"
-        )
-    else:
-        action.add_argument("--pairing-file", type=Path, help="首次启动时导入服务端的配对文件")
-        action.add_argument("--setup", action="store_true", help="打开工位连接设置")
+    parser.add_argument("--stop", action="store_true", help="正常停止服务")
     args = parser.parse_args()
     try:
         path, config, root = configure(bundle, side, args.config)
@@ -244,55 +217,13 @@ def main(side: Side, bundle: Path) -> int:
             request_stop(root)
             print("服务已停止。", flush=True)
             return 0
-        export = getattr(args, "export_pairing", None)
-        if export is not None:
-            with FileLock(root / "control/credentials.lock", timeout=0):
-                values = prepare_credentials(root, config, side)
-                export_pairing(export.resolve(), config, values)
-            print(
-                f"配对文件已导出：{export.resolve()}\n此文件包含通信凭据，请仅交给对应工位。",
-                flush=True,
-            )
-            return 0
         with FileLock(root / "control/run.lock", timeout=0):
             # Clear only the previous run's stop request, before initialization.
             # A new request arriving during preflight must remain effective.
             (root / "control/stop").unlink(missing_ok=True)
-            guided = side == "station" and (
-                getattr(args, "setup", False)
-                or (not args.no_browser and getattr(args, "pairing_file", None) is None)
-            )
-            needs_setup = getattr(args, "setup", False)
-            error = ""
-            values = {}
-            try:
-                with FileLock(root / "control/credentials.lock", timeout=0):
-                    values = prepare_credentials(
-                        root, config, side, getattr(args, "pairing_file", None)
-                    )
-            except MaintenanceError as failure:
-                if not guided:
-                    raise
-                needs_setup, error = True, str(failure)
-                if not (root / "credentials.json").exists() and "尚未配对" in error:
-                    error = ""
-            while True:
-                if needs_setup:
-                    wizard = importlib.import_module("ivistek_station.setup.native")
-                    result = wizard.run(
-                        path, root, bundle, open_browser=not args.no_browser, error=error
-                    )
-                    if result is None:
-                        return 0
-                    config, values = result
-                try:
-                    return run_services(
-                        bundle, path, config, root, values, browser=not args.no_browser
-                    )
-                except MaintenanceError as failure:
-                    if not guided:
-                        raise
-                    needs_setup, error = True, str(failure)
+            with FileLock(root / "control/credentials.lock", timeout=0):
+                values = prepare_credentials(root, config, side)
+            return run_services(bundle, path, config, root, values, browser=not args.no_browser)
     except Timeout:
         print("此配置正在运行或初始化，请勿重复启动。", file=sys.stderr, flush=True)
     except MaintenanceError as error:

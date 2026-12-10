@@ -13,6 +13,7 @@ from .service import (
     Credentials,
     Invite,
     ProjectRole,
+    can_use_inspection,
     digest,
     event,
     project_role,
@@ -81,6 +82,7 @@ def account_routes(accounts: Accounts, secure: bool) -> APIRouter:
                 "user_id": actor.user,
                 "workspace": actor.workspace,
                 "manages_platform": actor.manages_platform,
+                "can_use_inspection": can_use_inspection(conn, actor),
                 "spaces": [dict(row) for row in spaces],
             }
 

@@ -20,7 +20,7 @@ from .state import Installation, deployment, read, save, write_json
 def install(
     source: Path,
     root: Path,
-    side: Literal["server", "station"],
+    side: Literal["server"],
     version: str,
     config_path: Path,
     *,
@@ -30,15 +30,9 @@ def install(
     root = absolute(root)
     if root.exists():
         raise MaintenanceError("安装目标已存在，请指定新的空位置。")
-    if side == "station" and engine:
-        raise MaintenanceError("工位不安装模型引擎。")
-    if side == "station" and prebuilt_web:
-        raise MaintenanceError("预构建网页仅用于服务端。")
     config = load(config_path)
-    if (side == "server" and ("platform" not in config.nodes or "station" in config.nodes)) or (
-        side == "station" and set(config.nodes) != {"station"}
-    ):
-        raise MaintenanceError("安装配置不属于所选端。")
+    if side != "server" or "platform" not in config.nodes:
+        raise MaintenanceError("安装配置需要本机平台服务。")
     names = {node.endpoint.token_env for node in config.targets().values()}
     values = {}
     for name in names:

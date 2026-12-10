@@ -44,16 +44,24 @@ class Projects:
             where += " AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.user_id=?)"
             parameters.append(member)
         with self.db.connect() as connection:
-            total = connection.execute(
-                "SELECT count(*) FROM projects p" + where, parameters
-            ).fetchone()[0]
+            summary = connection.execute(
+                """SELECT count(*) total,
+                coalesce(sum((SELECT count(*) FROM images i
+                  WHERE i.project_id=p.id AND i.deleted_at IS NULL)),0) images,
+                coalesce(sum((SELECT count(*) FROM categories c WHERE c.project_id=p.id)),0) categories
+                FROM projects p"""
+                + where,
+                parameters,
+            ).fetchone()
             rows = connection.execute(
                 PROJECT_SELECT + where + " ORDER BY p.updated_at DESC,p.id LIMIT ? OFFSET ?",
                 (*parameters, size, (page - 1) * size),
             ).fetchall()
             return {
                 "items": [Project.model_validate(dict(row)) for row in rows],
-                "total": total,
+                "total": summary["total"],
+                "image_count": summary["images"],
+                "category_count": summary["categories"],
                 "page": page,
                 "page_size": size,
             }

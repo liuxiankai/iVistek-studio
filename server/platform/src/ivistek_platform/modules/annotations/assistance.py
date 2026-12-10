@@ -96,10 +96,6 @@ class Assistance:
                 }
                 if not categories or any(c.id not in current_ids for c in categories):
                     raise BusinessError(409, "模型类别与项目不匹配，请重新选择模型")
-                if connection.execute(
-                    "SELECT 1 FROM detection_sessions WHERE state IN ('loading','waiting','running') LIMIT 1"
-                ).fetchone():
-                    raise BusinessError(409, "当前有现场检测正在运行，请结束后再使用辅助标注")
                 objects = document["objects"]
                 assert isinstance(objects, list)
                 existing = [Box.model_validate(box) for box in objects]

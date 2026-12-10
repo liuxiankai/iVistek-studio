@@ -1,9 +1,11 @@
 """Authenticated, bounded model and image transport for detection inference."""
 
+import csv
 import hashlib
 import importlib.metadata
 import math
 import re
+import subprocess
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -16,6 +18,27 @@ from ivistek_runtime.config import Node
 from ivistek_runtime.rpc import authenticate
 
 from .engine import Engine
+
+
+def gpu_inventory() -> tuple[bool, list[pb.InferenceGpu]]:
+    """Read GPUs visible to the NVIDIA driver without loading a model or CUDA context."""
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode:
+            return False, []
+        gpus = []
+        for name, memory in csv.reader(result.stdout.splitlines()):
+            gpus.append(pb.InferenceGpu(name=name.strip(), memory_mib=int(memory.strip())))
+        return True, gpus
+    except (OSError, subprocess.TimeoutExpired, ValueError, csv.Error):
+        return False, []
 
 
 class Inference(rpc.InferenceServicer):
@@ -43,16 +66,17 @@ class Inference(rpc.InferenceServicer):
 
     def Info(self, request: pb.InferenceEmpty, context: grpc.ServicerContext) -> pb.InferenceInfo:
         self.auth(context)
+        reported, gpus = gpu_inventory() if request.include_gpu else (False, [])
+        value = pb.InferenceInfo(gpu_reported=reported, gpus=gpus)
         try:
-            version = importlib.metadata.version("ultralytics")
+            value.engine_version = importlib.metadata.version("ultralytics")
             importlib.metadata.version("torch")
-            return pb.InferenceInfo(
-                installed=True,
-                engine_version=version,
-                message="推理引擎已安装，运行时检查模型和设备。",
-            )
+            value.installed = True
+            value.message = "推理引擎已安装。"
         except importlib.metadata.PackageNotFoundError:
-            return pb.InferenceInfo(message="尚未安装推理引擎，请在服务端安装 inference 依赖。")
+            value.ClearField("engine_version")
+            value.message = "推理服务尚未安装 inference 引擎依赖。"
+        return value
 
     def HasModel(self, request: pb.ModelKey, context: grpc.ServicerContext) -> pb.ModelPresence:
         self.auth(context)

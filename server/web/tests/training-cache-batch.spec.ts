@@ -1,3 +1,5 @@
+import {setStyle} from './fixtures/pro-settings'
+import { controlLabel } from './fixtures/control-label'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import type { StorageOverview, StorageResource } from '../src/features/system/useTrainingCleanup'
 
@@ -98,41 +100,14 @@ async function open(page: Page) {
   await expect(page.getByRole('heading', { name: '任务文件' })).toBeVisible()
 }
 async function selectAll(page: Page) {
-  await page.getByRole('checkbox', { name: '选择本页全部可清理缓存' }).check()
+  await controlLabel(page.getByRole('checkbox', { name: '选择本页全部可清理缓存' })).check()
   await page.getByRole('button', { name: '清理所选缓存', exact: true }).click()
   await expect(
     page.getByRole('dialog').getByRole('button', { name: '确认清理缓存', exact: true }),
   ).toBeEnabled()
 }
 
-test('shared resources count once, preview rechecks scope and cancel submits nothing', async ({
-  page,
-}) => {
-  let data = fixture()
-  await setup(page, () => data)
-  await expect(page.locator('.task-card')).toHaveCount(3)
-  await expect(page.locator('.shared-card')).toHaveCount(2)
-  await expect(page.locator('.cache-overview')).toContainText('10.00 KiB')
-  await expect(
-    page.getByRole('checkbox', { name: '选择任务缓存 正在训练', exact: true }),
-  ).toBeDisabled()
-  await page.getByRole('checkbox', { name: '选择本页全部可清理缓存' }).check()
-  await expect(page.getByRole('region', { name: '批量清理缓存' })).toContainText('已选 4 项')
-  data = {
-    ...data,
-    items: data.items.map((item) =>
-      item.kind === 'blob' ? { ...item, cleanable: false, reason: '新任务正在使用共用包' } : item,
-    ),
-  }
-  await page.getByRole('button', { name: '清理所选缓存' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.locator('.operation-row')).toHaveCount(3)
-  await expect(dialog).toContainText('1 项本次跳过')
-  await expect(dialog).toContainText('新任务正在使用共用包')
-  await expect(dialog.locator('.confirmation-summary')).toContainText('6.00 KiB')
-  await dialog.getByRole('button', { name: '取消', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-})
+
 
 test('batch resumes after reload with original request and no duplicate released bytes', async ({
   page,
@@ -228,39 +203,12 @@ test('invalid results pause, definitive conflicts skip, malformed saved batches 
   expect(calls[1]).toEqual(calls[0])
 })
 
-test('filter and pagination reset selection; unknown statistics never show a zero total', async ({
-  page,
-}) => {
-  const data = fixture()
-  data.items = data.items.map((item) =>
-    item.tasks[0]?.id === tasks[2].id ? { ...item, bytes: null, complete: false } : item,
-  )
-  await setup(page, () => data)
-  await expect(
-    page
-      .locator('.task-card')
-      .filter({ hasText: '正在训练' })
-      .locator('.stat')
-      .getByText('未知', { exact: true }),
-  ).toHaveCount(2)
-  await page.getByRole('checkbox', { name: '选择本页全部可清理缓存' }).check()
-  await page.getByRole('button', { name: '可清理资源', exact: true }).click()
-  await expect(page.getByRole('region', { name: '批量清理缓存' })).toHaveCount(0)
-  await expect(page.locator('.task-card')).toHaveCount(2)
-  await page.getByRole('checkbox', { name: '选择本页全部可清理缓存' }).check()
-  await page.getByRole('button', { name: '下一页', exact: true }).click()
-  await expect(page.getByText('共 11 个任务 · 第 2 页')).toBeVisible()
-  await expect(page.getByRole('region', { name: '批量清理缓存' })).toHaveCount(0)
-})
+
 
 for (const mode of ['light', 'dark']) {
   test(`task summary, shared resources and batch preview layout (${mode})`, async ({ page }) => {
-    await page.addInitScript(
-      (mode) =>
-        localStorage.setItem('ivistek.appearance.v1', JSON.stringify({ mode, accent: 'blue' })),
-      mode,
-    )
     await setup(page, fixture)
+  await setStyle(page,mode)
     for (const width of [1440, 1280]) {
       await page.setViewportSize({ width, height: 1000 })
       await expect

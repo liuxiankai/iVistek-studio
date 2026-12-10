@@ -1,0 +1,73 @@
+.model-development {
+  container-type: inline-size;
+  min-width: 0;
+}
+.md-workspace > :first-child {
+  flex: 0 0 clamp(250px, 23%, 340px);
+}
+.md-workspace > :nth-child(2) {
+  flex: 1 1 0;
+}
+.md-workspace > :only-child {
+  flex: 1 1 100%;
+}
+.md-workspace > *,
+.md-detail,
+.md-pair > *,
+.md-gallery > * {
+  min-width: 0;
+}
+.md-records {
+  max-height: clamp(320px, 58vh, 760px);
+  overflow: auto;
+  padding: 2px;
+}
+.md-detail {
+  overflow-wrap: anywhere;
+}
+.md-detail p {
+  margin-block: 0;
+}
+.md-detail pre {
+  overflow: auto;
+  max-width: 100%;
+}
+.md-subtle {
+  color: var(--ant-color-text-secondary);
+}
+
+.md-metrics > .ant-statistic {
+  flex: 1 1 120px;
+  background: var(--ant-color-fill-quaternary);
+  padding: 12px 16px;
+  border-radius: var(--ant-border-radius-lg);
+  font-variant-numeric: tabular-nums;
+}
+.md-pair > * {
+  flex: 1 1 310px;
+}
+.md-report > * {
+  flex: 1 1 490px;
+  min-width: 0;
+}
+.md-detail a svg {
+  vertical-align: -0.16em;
+  margin-inline: 3px;
+}
+.md-detail dl {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 6px 16px;
+}
+.md-detail dd {
+  margin: 0;
+}
+@container (max-width: 860px) {
+  .md-workspace > :first-child,
+  .md-workspace > :nth-child(2) {
+    flex: 1 1 100%;
+  }
+  .md-records {
+    max-height: 240px;
+  }
+}

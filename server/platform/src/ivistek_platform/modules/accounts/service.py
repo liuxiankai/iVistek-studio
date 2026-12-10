@@ -89,6 +89,18 @@ def project_role(conn: sqlite3.Connection, actor: Actor, project: str) -> str:
     return "lead" if actor.manages else str(row["role"])
 
 
+def can_use_inspection(conn: sqlite3.Connection, actor: Actor) -> bool:
+    return (
+        actor.manages
+        or conn.execute(
+            """SELECT 1 FROM project_members m JOIN projects p ON p.id=m.project_id
+           WHERE p.workspace_id=? AND m.user_id=? AND m.role IN ('lead','engineer') LIMIT 1""",
+            (actor.workspace, actor.user),
+        ).fetchone()
+        is not None
+    )
+
+
 class Accounts:
     def __init__(self, db: Database):
         self.db = db

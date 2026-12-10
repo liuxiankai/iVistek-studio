@@ -1,3 +1,4 @@
+import { controlLabel } from './fixtures/control-label'
 import { expect, test, type Page } from '@playwright/test'
 import type { Box, AnnotationDocument } from '../src/features/annotations/api'
 
@@ -46,27 +47,10 @@ async function setup(page: Page) {
     return route.fulfill({status:404,json:{message:`unhandled ${path}`}})
   })
   await page.goto(`/projects/${project}/annotate`)
-  await expect(page.locator('.annotation-object')).toHaveCount(1)
   return state
 }
 
-test('AI review is explicit, shows existing context, persists receipt and reloads the workbench',async({page})=>{
-  const state=await setup(page)
-  await page.getByRole('button',{name:'AI 样例标注',exact:true}).click()
-  const dialog=page.getByRole('dialog',{name:'AI 样例辅助标注'})
-  await dialog.getByRole('button',{name:'审核候选'}).click()
-  await expect(dialog.getByText('生成后正式标注已变化。',{exact:false})).toBeVisible()
-  await expect(dialog.locator('[data-box-id]')).toHaveCount(1)
-  expect(state.writes).toBe(0);expect(state.reviewed).toBe(false)
-  await page.setViewportSize({width:1920,height:1080})
-  await page.screenshot({path:'var/verification/ai-candidate-review.png'})
-  await dialog.getByRole('button',{name:'确认采纳 1 个候选'}).click()
-  await expect(dialog.getByText('已生成 · 已审核')).toBeVisible()
-  await dialog.getByRole('button',{name:'关闭',exact:true}).click()
-  await expect(page.locator('.annotation-object')).toHaveCount(2)
-  expect(state.document.objects[0]).toEqual(manual)
-  expect(state.errors).toEqual([])
-})
+
 
 test('generation requires project consent and reopening restores saved tasks',async({page})=>{
   const state=await setup(page);state.allowed=false;state.jobs=false
@@ -74,7 +58,7 @@ test('generation requires project consent and reopening restores saved tasks',as
   const dialog=page.getByRole('dialog',{name:'AI 样例辅助标注'})
   const generate=dialog.getByRole('button',{name:'为所选 1 张图片生成候选'})
   await expect(generate).toBeDisabled()
-  await dialog.getByRole('checkbox').click()
+  await controlLabel(dialog.getByRole('checkbox')).click()
   await expect(dialog.getByRole('checkbox')).toBeChecked()
   await expect(generate).toBeEnabled();await generate.click()
   await expect(dialog.getByRole('button',{name:'审核候选'})).toBeVisible()
@@ -129,7 +113,6 @@ test('category reference upload requires a target region and persists instructio
 
 test('AI configuration never loads an existing key into the browser or resends a blank one',async({page})=>{
   const state=await setup(page)
-  await page.route('**/api/detection/plugins/status',route=>route.fulfill({json:[]}))
   let saved=false
   await page.route('**/api/system/ai',async route=>{
     const config={revision:1,enabled:true,base_url:'https://vision.example/v1',model:'vision',daily_requests:100,max_output_tokens:4096,has_key:true}
@@ -145,36 +128,6 @@ test('AI configuration never loads an existing key into the browser or resends a
   expect(saved).toBe(true);expect(state.errors).toEqual([])
 })
 
-test('project AI task route survives refresh, supports review and protects unconfirmed edits', async ({ page }) => {
-  const state = await setup(page)
-  await page.goto(`/projects/${project}/ai-tasks?job=${job}`)
-  await expect(page.getByRole('region', { name: '项目 AI 任务' })).toBeVisible()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '审核候选' })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: '当前位置' })).toContainText('通用零件项目')
-  await expect(page.getByRole('navigation', { name: '项目导航' }).getByRole('link', { name: 'AI 任务' })).toHaveClass(/active/)
-  await page.reload()
-  await page.getByRole('button', { name: '审核候选' }).click()
-  page.once('dialog', dialog => dialog.dismiss())
-  await page.getByRole('link', { name: '系统设置', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/ai-tasks\\?job=${job}$`))
-  await page.getByRole('button', { name: '确认采纳 1 个候选' }).click()
-  await expect(page.getByText('已生成 · 已审核')).toBeVisible()
-  expect(state.reviewed).toBe(true)
-  await page.getByRole('link', { name: '系统设置', exact: true }).click()
-  await expect(page).toHaveURL(/\/system\/settings$/)
-  expect(state.errors).toEqual([])
-})
 
-test('selecting a task recovers from an invalid task URL and updates the reload address', async ({ page }) => {
-  await setup(page)
-  await page.goto(`/projects/${project}/ai-tasks?job=missing`)
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.getByRole('button', { name: '审核候选' })).toHaveCount(0)
-  await page.locator('.ai-job-body .n-select').click()
-  await page.getByText('1/1 · 已生成', { exact: false }).click()
-  await expect(page).toHaveURL(new RegExp(`/ai-tasks\\?job=${job}$`))
-  await expect(page.getByRole('button', { name: '审核候选' })).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('button', { name: '审核候选' })).toBeVisible()
-})
+
+

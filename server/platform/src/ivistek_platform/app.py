@@ -12,11 +12,9 @@ import grpc
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from ivistek_contracts.v1.pairing_pb2_grpc import add_StationPairingServicer_to_server
-from ivistek_contracts.v1.station_pb2_grpc import add_StationGatewayServicer_to_server
+from ivistek_contracts.v1.inspection_pb2_grpc import add_DeviceLinkServicer_to_server
 from ivistek_runtime.config import Deployment
 from ivistek_runtime.health import serve
-from ivistek_runtime.local_connection import publish
 from pydantic import BaseModel
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -39,20 +37,15 @@ from .modules.data.storage import ImageFiles
 from .modules.data.usage import StorageOverview, storage_routes
 from .modules.datasets.routes import dataset_routes
 from .modules.datasets.service import Datasets
-from .modules.detection.field import FieldGateway
-from .modules.detection.plugins import Plugins
-from .modules.detection.repository import Repository as DetectionRepository
-from .modules.detection.routes import detection_routes
-from .modules.detection.service import Detections
+from .modules.inspection.catalog import Catalog
+from .modules.inspection.execution import Predictor, Sessions
+from .modules.inspection.link import DeviceLink
+from .modules.inspection.routes import inspection_routes
 from .modules.projects.deletion import ProjectDeletion, deletion_routes
 from .modules.projects.models import BusinessError
 from .modules.projects.repository import Projects
 from .modules.projects.transfer_routes import transfer_routes
 from .modules.projects.transfers import ProjectTransfers
-from .modules.stations.pairing import Pairing, pairing_routes
-from .modules.stations.routes import station_routes
-from .modules.stations.rpc import Gateway
-from .modules.stations.service import Stations
 from .modules.training.cleanup import training_storage_routes
 from .modules.training.client import TrainerClient
 from .modules.training.routes import training_routes
@@ -82,8 +75,6 @@ def create_app(config: Deployment) -> FastAPI:
     transfers = ProjectTransfers(database, files, root / "project-transfers")
     deletion = ProjectDeletion(database, root)
     datasets = Datasets(database, files)
-    stations = Stations(database)
-    pairing = Pairing(config.nodes["platform"])
     training = TrainingService(
         database, datasets, TrainerClient(config.targets()["trainer"].endpoint), root / "training"
     )
@@ -97,24 +88,18 @@ def create_app(config: Deployment) -> FastAPI:
         ai.resources,
         AssistantTools(projects, data, datasets, training, validations, ai),
     )
-    detection_repository = DetectionRepository(database, Plugins())
-    detection = Detections(
-        detection_repository, training, InferenceClient(config.targets()["inference"].endpoint)
-    )
-    stations.detection = detection
-    stations.field = FieldGateway(detection_repository, detection)
+
+    catalog = Catalog(database, set(config.device_inference))
+    predictor = Predictor(training, config)
+    sessions = Sessions(catalog, predictor.predict)
+    link = DeviceLink(catalog, sessions, config.nodes["platform"])
+
+    def register(server: grpc.Server) -> None:
+        database.migrate()
+        add_DeviceLinkServicer_to_server(link, server)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        def register(server: grpc.Server) -> None:
-            database.migrate()
-            stations.start()
-            detection.recover()
-            add_StationGatewayServicer_to_server(
-                Gateway(stations, config.nodes["platform"]), server
-            )
-            add_StationPairingServicer_to_server(pairing, server)
-
         with serve("platform", config.nodes["platform"], register):
             files.prepare()
             recycle.recover()
@@ -125,18 +110,16 @@ def create_app(config: Deployment) -> FastAPI:
                 deletion.start()
                 training.start()
                 validations.start()
-                detection.start()
                 ai.start()
                 assistant.start()
-                with publish(config.nodes["platform"]):
-                    yield
+                yield
             finally:
+                await asyncio.to_thread(predictor.close)
                 await asyncio.to_thread(assistant.close)
                 await asyncio.to_thread(ai.close)
                 await asyncio.to_thread(deletion.close)
                 await asyncio.to_thread(transfers.close)
                 await asyncio.to_thread(assistance.close)
-                await asyncio.to_thread(detection.close)
                 await asyncio.to_thread(validations.close)
                 await asyncio.to_thread(training.close)
                 await asyncio.to_thread(data.close)
@@ -184,9 +167,7 @@ def create_app(config: Deployment) -> FastAPI:
     app.include_router(assistance_routes(assistance))
     app.include_router(ai_routes(ai))
     app.include_router(assistant_routes(assistant))
-    app.include_router(station_routes(stations, config.nodes["platform"]))
-    app.include_router(pairing_routes(pairing))
-    app.include_router(detection_routes(detection_repository, detection))
+    app.include_router(inspection_routes(catalog, sessions, link))
 
     @app.exception_handler(BusinessError)
     async def business_error(request: Request, error: BusinessError) -> JSONResponse:
@@ -195,18 +176,14 @@ def create_app(config: Deployment) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
         message = "填写内容或请求参数不符合要求，请检查名称长度、颜色和文件信息。"
+        if "/inspection" in request.url.path:
+            message = "请检查模型、类别、检查项名称、区域和数量设置。"
+            for entry in error.errors():
+                if entry["msg"].startswith("Value error, "):
+                    message = entry["msg"].removeprefix("Value error, ")
+                    break
         if "/models/" in request.url.path and "/exports" in request.url.path:
             message = "导出参数不符合要求，请检查输入尺寸（64–1280，32 的倍数）和动态输入设置。"
-        if request.url.path.startswith("/api/detection"):
-            message = "检测配置不符合要求，请检查名称、模型、视频源及参数范围。"
-        elif request.url.path.startswith("/api/stations") and request.url.path.endswith(
-            "/communication"
-        ):
-            message = "现场通信配置不符合要求，请检查监听 IP、端口范围和凭据格式。"
-        elif request.url.path.startswith("/api/stations"):
-            message = (
-                "工位配置不符合要求，请检查视频完整路径、RTSP 地址及参数范围；账号密码需单独填写。"
-            )
         return JSONResponse(
             {"message": message},
             status_code=422,

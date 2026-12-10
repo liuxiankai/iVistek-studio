@@ -1,5 +1,5 @@
-import { nextTick } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { afterPaint as nextTick } from '../../lib/viewModel'
+import { beforeLeave as onBeforeRouteLeave, activeRoute as useRoute } from '../../lib/navigation'
 
 interface ListPosition {
   page: number

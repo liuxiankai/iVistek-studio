@@ -1,4 +1,4 @@
-import { readonly, shallowRef } from 'vue'
+import { identity as readonly, shallowState as shallowRef } from '../../lib/viewModel'
 import type { Project } from './api'
 
 // Session-only navigation history. Entries come from successfully loaded projects.

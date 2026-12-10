@@ -39,16 +39,16 @@ class Health(protocol.HealthServicer):
 
 @contextmanager
 def serve(
-    role: Role, node: Node, register: Callable[[grpc.Server], None] | None = None
+    role: Role,
+    node: Node,
+    register: Callable[[grpc.Server], None] | None = None,
 ) -> Iterator[None]:
     node.data_dir.mkdir(parents=True, exist_ok=True)
     with FileLock(node.data_dir / ".instance.lock", timeout=0):
         if (node.data_dir / ".restore-incomplete").exists():
             raise RuntimeError("数据恢复尚未完成，禁止启动此目录；请检查维护结果。")
         handler = Health(role, node)
-        # Platform permits at most eight long-lived video uploads; reserve workers
-        # for heartbeat, commands, snapshots and detection frame delivery.
-        workers = 16 if role == "platform" else 4
+        workers = 4
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=role) as pool:
             server = grpc.server(pool, options=OPTIONS, maximum_concurrent_rpcs=workers * 2)
             protocol.add_HealthServicer_to_server(handler, server)

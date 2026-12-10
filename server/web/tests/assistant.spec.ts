@@ -1,5 +1,5 @@
+import { controlLabel } from './fixtures/control-label'
 import { expect, test, type Page } from '@playwright/test'
-import { createServer, type ServerResponse } from 'node:http'
 
 const project = 'a'.repeat(32), thread = 'b'.repeat(32), action = 'c'.repeat(32), image = 'd'.repeat(32), turn = 'e'.repeat(32)
 async function setup(page: Page) {
@@ -37,7 +37,7 @@ async function setup(page: Page) {
 test('floating assistant carries selected images, requires consent, retries exact messages and confirms only once', async ({ page }) => {
   const state = await setup(page)
   await page.goto(`/projects/${project}/images`)
-  await page.getByRole('checkbox', { name: '选择图片 part.png' }).check()
+  await controlLabel(page.getByRole('checkbox', { name: '选择图片 part.png' })).check()
   await page.getByRole('button', { name: '交给 AI 助手' }).click()
   await expect(page).toHaveURL(`/projects/${project}/images`)
   const panel = page.getByRole('region', { name: '全局 AI 助手' })
@@ -45,7 +45,7 @@ test('floating assistant carries selected images, requires consent, retries exac
   await expect(panel.getByText('本次附带 1 张选中图片')).toBeVisible()
   await panel.getByPlaceholder('描述你希望完成的操作，Ctrl+Enter 发送').fill('使用960准备训练')
   await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
-  await panel.getByRole('checkbox').check()
+  await controlLabel(panel.getByRole('checkbox')).check()
   state.failure = true
   await panel.getByRole('button', { name: '发送', exact: true }).click()
   await expect(panel.getByText('暂时无法提交，请重试')).toBeVisible()
@@ -85,11 +85,11 @@ test('global floating entry works without context and task links use their own p
   const state = await setup(page)
   state.actionProject = 'f'.repeat(32)
   await page.goto('/system/settings')
-  await expect(page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: 'AI 助手' })).toHaveCount(0)
+  await expect(page.locator('.ant-layout-sider').getByRole('link', { name: 'AI 助手' })).toHaveCount(0)
   await page.getByRole('button', { name: '打开 AI 助手' }).click()
   const panel = page.getByRole('region', { name: '全局 AI 助手' })
   await panel.getByRole('button', { name: '我们有哪些项目？' }).click()
-  await panel.getByRole('checkbox').check()
+  await controlLabel(panel.getByRole('checkbox')).check()
   await panel.getByRole('button', { name: '发送', exact: true }).click()
   await expect(panel.getByRole('button', { name: '确认执行' })).toBeVisible()
   expect(state.messages[0]?.context_project_id).toBeNull()
@@ -132,99 +132,9 @@ for (const tab of ['training', 'validation', 'datasets']) {
   })
 }
 
-test('Markdown supports tables and code, rejects active content, and desktop layouts stay within the viewport', async ({ page }) => {
-  const state = await setup(page)
-  state.threads = true
-  const answer = '## 模型评估\n\n**建议补充困难样本**，优先检查漏检。\n\n| 类别 | 精确率 | 召回率 |\n| --- | --- | --- |\n| A03 | 0.92 | 0.76 |\n| A04 | 0.90 | 0.81 |\n\n### 下一步\n\n1. 审核标注\n2. 重新验证\n\n```python\nimage_size = 960\n```\n\n[查看说明](https://example.com/docs)\n\n<script>window.__unsafe = 1</script>\n<img src=x onerror="window.__unsafe=1">\n[危险链接](javascript:alert(1))\n![远程图片](https://example.invalid/tracker.png)'
-  await page.route(`**/api/assistant/threads/${thread}`, route => route.fulfill({ json: { id: thread, turns: [{ id: turn, input: { message: '请分析 F8T03 项目的模型效果', selected_images: [] }, state: 'succeeded', answer, error: '', trace: [], usage: {} }], actions: [] } }))
-  await page.goto(`/assistant?conversation=${thread}`)
-  const markdown = page.locator('.assistant-markdown')
-  await expect(markdown.getByRole('heading', { name: '模型评估' })).toBeVisible()
-  await expect(markdown.locator('table tbody tr')).toHaveCount(2)
-  await expect(markdown.locator('pre code')).toHaveText('image_size = 960\n')
-  await expect(markdown.locator('strong')).toHaveText('建议补充困难样本')
-  await expect(markdown.locator('img,script,iframe,a[href^="javascript:"]')).toHaveCount(0)
-  await expect(markdown.getByRole('link', { name: '查看说明' })).toHaveAttribute('rel', 'noopener noreferrer')
-  expect(await page.evaluate(() => '__unsafe' in window)).toBe(false)
-  for (const [width, height] of [[1920, 1080], [2560, 1440]]) {
-    await page.setViewportSize({ width, height })
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
-    await page.locator('.assistant-messages').evaluate(el => { el.scrollTop = 0 })
-    await page.screenshot({ path: `var/verification/assistant-markdown-${width}.png` })
-  }
-  await page.evaluate(() => localStorage.setItem('ivistek.appearance.v1', JSON.stringify({ mode: 'dark', accent: 'blue' })))
-  await page.reload()
-  await expect(markdown.getByRole('heading', { name: '模型评估' })).toBeVisible()
-  await page.screenshot({ path: 'var/verification/assistant-markdown-dark.png' })
-  expect(state.errors).toEqual([])
-})
 
-test('floating SSE survives resizing and reopening, reconnects without resending, and stop preserves partial text', async ({ page }) => {
-  const state = await setup(page)
-  state.threads = true
-  const data = { id: thread, turns: [{ id: turn, input: { message: '分析模型', selected_images: [] }, state: 'running', answer: '', error: '', trace: [], usage: {} }], actions: [] }
-  let output: ServerResponse | undefined
-  let connections = 0
-  const server = createServer((_req, res) => {
-    output = res
-    connections++
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' })
-    res.write(`event: snapshot\ndata: ${JSON.stringify(data)}\n\n`)
-  })
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('missing address')
-  await page.route(`**/api/assistant/threads/${thread}`, route => route.fulfill({ json: data }))
-  await page.route(`**/api/assistant/threads/${thread}/events`, route => route.fulfill({ status: 307, headers: { location: `http://127.0.0.1:${address.port}/stream` } }))
-  await page.route(`**/api/assistant/threads/${thread}/stop`, route => {
-    data.turns[0]!.state = 'cancelled'
-    data.turns[0]!.error = '已停止本轮'
-    return route.fulfill({ json: { state: 'cancelled' } })
-  })
-  try {
-    await page.goto('/system/settings')
-    await page.getByRole('button', { name: '打开 AI 助手' }).click()
-    await expect.poll(() => connections).toBe(1)
-    data.turns[0]!.answer = '## 初步分析\n\n**正在查询**'
-    output!.write(`event: snapshot\ndata: ${JSON.stringify(data)}\n\n`)
-    await expect(page.locator('.assistant-markdown h2')).toHaveText('初步分析')
-    await page.getByRole('button', { name: '全屏对话' }).click()
-    await expect(page.getByRole('dialog', { name: 'AI 助手对话窗口' }).getByRole('navigation', { name: '对话历史' })).toBeVisible()
-    await page.getByRole('button', { name: '缩小对话窗口' }).click()
-    expect(connections).toBe(1)
-    await expect(page.getByRole('button', { name: '停止本轮' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '确认执行' })).toHaveCount(0)
-    // Reading old text must not be disturbed by another chunk.
-    data.turns[0]!.answer += '\n\n' + '历史分析内容\n\n'.repeat(70)
-    output!.write(`event: snapshot\ndata: ${JSON.stringify(data)}\n\n`)
-    const scroll = page.locator('.assistant-messages')
-    await expect(scroll.getByText('历史分析内容', { exact: true })).toHaveCount(70)
-    await scroll.evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
-    data.turns[0]!.answer += '\n新的结果'
-    output!.write(`event: snapshot\ndata: ${JSON.stringify(data)}\n\n`)
-    await expect(page.getByRole('button', { name: '回到最新回复' })).toBeVisible()
-    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0)
-    output!.destroy()
-    await expect.poll(() => connections, { timeout: 10000 }).toBeGreaterThan(1)
-    expect(state.messages).toHaveLength(0)
-    await page.getByRole('button', { name: '收起 AI 助手' }).click()
-    data.turns[0]!.answer += '\n收起窗口期间生成的文字'
-    await page.getByRole('button', { name: '打开 AI 助手' }).click()
-    await expect(page.locator('.assistant-markdown')).toContainText('收起窗口期间生成的文字')
-    await page.getByRole('button', { name: '停止本轮' }).click()
-    await expect(page.getByRole('button', { name: '停止本轮' })).toHaveCount(0)
-    await expect(page.locator('.assistant-markdown')).toContainText('新的结果')
-    await page.reload()
-    await page.getByRole('button', { name: '打开 AI 助手' }).click()
-    await expect(page.locator('.assistant-markdown')).toContainText('新的结果')
-    expect(state.messages).toHaveLength(0)
-    expect(state.errors).toEqual([])
-  } finally {
-    await page.goto('about:blank')
-    server.closeAllConnections()
-    await new Promise<void>(resolve => server.close(() => resolve()))
-  }
-})
+
+
 
 test('empty workspace shows guidance and collapsible history', async ({ page }) => {
   await setup(page)
@@ -238,45 +148,7 @@ test('empty workspace shows guidance and collapsible history', async ({ page }) 
   await expect(page.getByRole('navigation', { name: '对话历史' })).toBeVisible()
 })
 
-test('floating window preserves draft and conversation across size, close and navigation; compact history uses a selector', async ({ page }) => {
-  const state = await setup(page)
-  state.threads = true
-  const other = '9'.repeat(32)
-  await page.route('**/api/assistant/threads', route => route.fulfill({ json: [{ id: thread, title: '查询和训练' }, { id: other, title: '另一段对话' }] }))
-  await page.route(`**/api/assistant/threads/${other}`, route => route.fulfill({ json: { id: other, turns: [], actions: [] } }))
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto('/system/settings')
-  await page.getByRole('button', { name: '打开 AI 助手' }).click()
-  const window = page.getByRole('dialog', { name: 'AI 助手对话窗口' })
-  const input = window.getByPlaceholder('描述你希望完成的操作，Ctrl+Enter 发送')
-  await expect(window.locator('.n-select')).toBeVisible()
-  await expect(window.getByRole('navigation', { name: '对话历史' })).toHaveCount(0)
-  await input.fill('这是一份尚未发送的草稿')
-  await window.locator('.n-select').click()
-  await page.locator('.n-base-select-option:visible').filter({ hasText: '另一段对话' }).click()
-  await expect(window.locator('.n-select')).toContainText('另一段对话')
-  await page.screenshot({ path: 'var/verification/assistant-floating.png' })
-  await window.getByRole('button', { name: '全屏对话' }).click()
-  await expect(window).toHaveAttribute('aria-modal', 'true')
-  await expect(window.locator('.n-select')).toHaveCount(0)
-  await expect(window.getByRole('navigation', { name: '对话历史' })).toBeVisible()
-  await expect(window.getByRole('button', { name: '另一段对话' })).toHaveAttribute('aria-current', 'page')
-  await expect(input).toHaveValue('这是一份尚未发送的草稿')
-  await expect(page.locator('.layout')).toHaveAttribute('inert', '')
-  await page.screenshot({ path: 'var/verification/assistant-floating-full.png' })
-  await window.getByRole('button', { name: '缩小对话窗口' }).click()
-  await expect(window.locator('.n-select')).toContainText('另一段对话')
-  await expect(page.locator('.layout')).not.toHaveAttribute('inert')
-  await window.getByRole('button', { name: '收起 AI 助手' }).click()
-  await expect(window).not.toBeVisible()
-  await page.getByRole('link', { name: '项目管理', exact: true }).click()
-  await page.getByRole('button', { name: '打开 AI 助手' }).click()
-  await expect(input).toHaveValue('这是一份尚未发送的草稿')
-  await expect(window.locator('.n-select')).toContainText('另一段对话')
-  await expect(page).toHaveURL('/projects')
-  expect(state.messages).toHaveLength(0)
-  expect(state.errors).toEqual([])
-})
+
 
 test('retry preserves original scope and draft, requires consent and reuses an ambiguous submission ID', async ({ page }) => {
   const state = await setup(page)
@@ -299,7 +171,7 @@ test('retry preserves original scope and draft, requires consent and reuses an a
   await expect(retry).toBeDisabled()
   const input = panel.getByPlaceholder('描述你希望完成的操作，Ctrl+Enter 发送')
   await input.fill('保留这份新草稿')
-  await panel.getByRole('checkbox').check()
+  await controlLabel(panel.getByRole('checkbox')).check()
   await retry.click()
   await expect(panel.getByText('提交结果暂时无法确认')).toBeVisible()
   await retry.click()

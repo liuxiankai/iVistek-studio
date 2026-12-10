@@ -38,7 +38,6 @@ def test_worker_commands_preserve_paths_and_use_compiled_executable(monkeypatch)
 @pytest.mark.parametrize(
     "role,switch,module",
     [
-        ("station", "--capture-worker", "ivistek_station.capture_worker"),
         ("trainer", "--worker", "ivistek_trainer.worker"),
     ],
 )
@@ -110,10 +109,10 @@ def test_publish_refuses_overwrite(builder, tmp_path):
     assert list(target.parent.iterdir()) == [target]
 
 
-def test_metadata_omits_editable_paths_and_preserves_plugin_entrypoints(builder, tmp_path):
-    builder.stage_metadata(tmp_path, ["ivistek-scene-detection"])
+def test_metadata_omits_editable_paths_and_preserves_package_identity(builder, tmp_path):
+    builder.stage_metadata(tmp_path, ["ivistek-trainer"])
     directory = next(tmp_path.iterdir())
-    assert "object_detection" in (directory / "entry_points.txt").read_text()
+    assert "ivistek-trainer" in (directory / "METADATA").read_text()
     assert not (directory / "direct_url.json").exists()
     assert not list(tmp_path.rglob("*.pth"))
 
@@ -123,15 +122,15 @@ def test_metadata_omits_editable_paths_and_preserves_plugin_entrypoints(builder,
 )
 def test_invalid_version_fails_before_build(builder, version):
     with pytest.raises(ValueError, match="version"):
-        builder.build("station", version, engine=False, jobs=1, compiler="auto")
+        builder.build("trainer", version, engine=False, jobs=1, compiler="auto")
 
 
 def test_same_role_build_is_exclusive(builder, tmp_path, monkeypatch):
     monkeypatch.setattr(builder, "ROOT", tmp_path)
-    directory = tmp_path / "station/var/build/pilot"
+    directory = tmp_path / "server/var/build/pilot"
     directory.mkdir(parents=True)
-    with FileLock(directory / "station.lock", timeout=0), pytest.raises(Timeout):
-        builder.build("station", "pilot", engine=False, jobs=1, compiler="auto")
+    with FileLock(directory / "trainer.lock", timeout=0), pytest.raises(Timeout):
+        builder.build("trainer", "pilot", engine=False, jobs=1, compiler="auto")
 
 
 def test_manifest_is_not_hashed_again_during_finalization_retry(builder, tmp_path):

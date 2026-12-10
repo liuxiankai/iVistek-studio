@@ -4,7 +4,7 @@
 
 GitHub Actions 可预构建服务端网页，并在云主机用 Supervisor 管理服务。主机准备、发布与回退见 [云端 CI/CD](cloud-release.md)。
 
-当前支持从源码安装：服务端、工位端分别拥有独立安装目录、锁定依赖和版本记录。服务端运行构建后的正式网页，不使用 Vite。正式运行不需要 Node.js、pnpm 或 uv 常驻；安装和升级需要 uv，服务端还需要 Node.js 与 pnpm，依赖未缓存时需要联网。
+当前支持从源码安装：服务端使用独立安装目录、锁定依赖和版本记录。服务端运行构建后的正式网页，不使用 Vite。正式运行不需要 Node.js、pnpm 或 uv 常驻；安装和升级需要 uv，服务端还需要 Node.js 与 pnpm，依赖未缓存时需要联网。
 
 这是源码安装流程。默认网页仅监听本机，远程访问通过 HTTPS 反向代理提供团队登录，跨机器 RPC 必须配置双向 TLS。Windows 开机运行、Linux systemd 和现场多机验收需在目标环境完成。
 
@@ -14,17 +14,16 @@ GitHub Actions 可预构建服务端网页，并在云主机用 Supervisor 管�
 
 ```powershell
 .\deploy\manage.cmd install --side server --config D:\Config\server.toml --root D:\iVistek\server --release 2026.11.05 --engine
-.\deploy\manage.cmd install --side station --config D:\Config\station.toml --root D:\iVistek\station --release 2026.11.05
 ```
 
-Linux 将入口换成 `bash deploy/manage.sh`，路径换成目标机器的路径，例如 `--root /opt/ivistek/server`。同机安装时两端仍使用各自目录和端口，不引入新的产品模式。
+Linux 将入口换成 `bash deploy/manage.sh`，路径换成目标机器的路径，例如 `--root /opt/ivistek/server`。
 
 - `--root` 必须是不存在的新目录。安装失败保留现场，修复原因后换一个新目录重试。
 - `--config` 是所选端的配置模板，服务身份和连接设置保留；所有本机 `data_dir` 改为安装目录下 `data/<角色>`。**不会迁移或复用开发数据**。
 - 证书路径解析为原文件的绝对路径，不复制私钥。正式证书应放在稳定位置，允许运行账户读取。
-- 安装前在终端设置配置指定的服务凭据环境变量，默认 `IVISTEK_RPC_TOKEN`，两端应一致。没有外部连接的服务端允许自动生成，保存于安装目录 `credentials.json`；安装工位时使用相同凭据。不要把凭据写入命令参数。
-- 服务端 `--engine` 安装锁文件中的 CUDA 12.6 训练/推理依赖；工位不接受此参数。不加时仍可安装平台、连接外部计算服务，本机模型引擎保持未安装状态。GPU 驱动和实际模型效果另行验收。
-- 安装会短暂启动本机服务验证，再停止。工位验证可能向配置中的平台注册，请填写正确的平台。成功只说明进程和网页可启动，不表示模型、摄像头或现场通信全部可用。
+- 安装前在终端设置配置指定的服务凭据环境变量，默认 `IVISTEK_RPC_TOKEN`，跨进程调用双方应一致。没有外部连接的服务端允许自动生成，保存于安装目录 `credentials.json`。不要把凭据写入命令参数。
+- 服务端 `--engine` 安装锁文件中的 CUDA 12.6 训练/推理依赖。不加时仍可安装平台、连接外部计算服务，本机模型引擎保持未安装状态。GPU 驱动和实际模型效果另行验收。
+- 安装会短暂启动本机服务验证，再停止。成功只说明进程和网页可启动，不表示实际模型任务已通过验证。
 
 安装结果：
 
@@ -61,7 +60,7 @@ Linux 将入口换成 `bash deploy/manage.sh`，路径换成目标机器的路�
 & D:\iVistek\server\releases\2026.11.05\server\.venv\Scripts\python.exe D:\iVistek\server\control\dispatch.py run
 ```
 
-最后的 `run` 可换成 `status`、`stop`、`rollback` 或 `recover`。入口每次读取活动版本。Linux 解释器为对应版本的 `server/.venv/bin/python`；工位改为 `station/.venv/...`。
+最后的 `run` 可换成 `status`、`stop`、`rollback` 或 `recover`。入口每次读取活动版本。Linux 解释器为对应版本的 `server/.venv/bin/python`。
 
 `status.running` 只代表管理进程占有运行锁，业务状态在网页查看。重复启动被拒绝；子服务异常退出时停止整组。停止先请求服务协作退出，超时才清理本次启动的子进程，不按端口结束其他程序。
 
@@ -82,7 +81,7 @@ schtasks /Create /TN iVistek-server /XML D:\iVistek\server\control\windows-task.
 schtasks /Run /TN iVistek-server
 ```
 
-工位使用独立名称 `iVistek-station` 和工位 XML。不覆盖同名任务。故障最多自动重试 3 次，每次间隔 1 分钟。维护前禁用任务，再协作停止；完成后重新启用并启动：
+故障最多自动重试 3 次，每次间隔 1 分钟。维护前禁用任务，再协作停止；完成后重新启用并启动：
 
 ```powershell
 schtasks /Change /TN iVistek-server /Disable
@@ -110,7 +109,7 @@ sudo systemctl enable --now ivistek-server
 .\deploy\manage.cmd upgrade --root D:\iVistek\server --release 2026.11.06
 ```
 
-先准备新版本依赖与网页，失败不停止旧版。准备成功后进入维护状态，停止本安装进程、备份数据、启动新版验证。成功后切换活动版本并保持停止，由操作者启动或重新启用自启，不静默恢复现场检测。升级保留首次安装的引擎选择。
+先准备新版本依赖与网页，失败不停止旧版。准备成功后进入维护状态，停止本安装进程、备份数据、启动新版验证。成功后切换活动版本并保持停止，由操作者启动或重新启用自启。升级保留首次安装的引擎选择。
 
 新版验证失败时停止新版，从升级前备份恢复到另一组数据目录，验证旧版并切回。失败现场保留，不让旧程序打开已经迁移的数据库。维护期间不要编辑配置或另外启动相同数据目录的服务。
 
@@ -129,5 +128,3 @@ sudo systemctl enable --now ivistek-server
 ```
 
 如果已开始新版验证，按维护记录恢复操作前的版本和数据；如果尚未开始数据变更，则解除维护状态。恢复失败继续保留记录，不手动删除标记强行启动。安装目录中的备份还应复制到其他存储，它不代替灾备。
-
-流程管理单个服务端或工位端，不自动协调其他机器。现场升级先停检测，安排两端兼容版本，再分别验收连接、视频、模型和业务规则。

@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aivistek/v1/inference.proto\x12\nivistek.v1\"\x10\n\x0eInferenceEmpty\"K\n\rInferenceInfo\x12\x11\n\tinstalled\x18\x01 \x01(\x08\x12\x16\n\x0e\x65ngine_version\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\x1a\n\x08ModelKey\x12\x0e\n\x06sha256\x18\x01 \x01(\t\"\x1f\n\rModelPresence\x12\x0e\n\x06\x65xists\x18\x01 \x01(\x08\"8\n\nModelChunk\x12\x0e\n\x06sha256\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\"\x8b\x01\n\x0bPredictSpec\x12\x14\n\x0cmodel_sha256\x18\x01 \x01(\t\x12\x14\n\x0cimage_sha256\x18\x02 \x01(\t\x12\x18\n\x10image_size_bytes\x18\x03 \x01(\x04\x12\x12\n\nconfidence\x18\x04 \x01(\x01\x12\x12\n\nimage_size\x18\x05 \x01(\r\x12\x0e\n\x06\x64\x65vice\x18\x06 \x01(\t\"R\n\x0cPredictChunk\x12\'\n\x04spec\x18\x01 \x01(\x0b\x32\x17.ivistek.v1.PredictSpecH\x00\x12\x0e\n\x04\x64\x61ta\x18\x02 \x01(\x0cH\x00\x42\t\n\x07payload\"i\n\tDetection\x12\x13\n\x0b\x63lass_index\x18\x01 \x01(\r\x12\x12\n\nconfidence\x18\x02 \x01(\x01\x12\t\n\x01x\x18\x03 \x01(\x01\x12\t\n\x01y\x18\x04 \x01(\x01\x12\r\n\x05width\x18\x05 \x01(\x01\x12\x0e\n\x06height\x18\x06 \x01(\x01\"\x9b\x02\n\nPrediction\x12\r\n\x05names\x18\x01 \x03(\t\x12)\n\ndetections\x18\x02 \x03(\x0b\x32\x15.ivistek.v1.Detection\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12\x12\n\nelapsed_ms\x18\x05 \x01(\x01\x12\x15\n\rlimit_reached\x18\x06 \x01(\x08\x12\x10\n\x08model_ms\x18\x07 \x01(\x01\x12\x11\n\tdecode_ms\x18\x08 \x01(\x01\x12\x34\n\x07runtime\x18\t \x03(\x0b\x32#.ivistek.v1.Prediction.RuntimeEntry\x1a.\n\x0cRuntimeEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\x32\x85\x02\n\tInference\x12=\n\x04Info\x12\x1a.ivistek.v1.InferenceEmpty\x1a\x19.ivistek.v1.InferenceInfo\x12;\n\x08HasModel\x12\x14.ivistek.v1.ModelKey\x1a\x19.ivistek.v1.ModelPresence\x12=\n\x0bUploadModel\x12\x16.ivistek.v1.ModelChunk\x1a\x14.ivistek.v1.ModelKey(\x01\x12=\n\x07Predict\x12\x18.ivistek.v1.PredictChunk\x1a\x16.ivistek.v1.Prediction(\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aivistek/v1/inference.proto\x12\nivistek.v1\"%\n\x0eInferenceEmpty\x12\x13\n\x0binclude_gpu\x18\x01 \x01(\x08\"0\n\x0cInferenceGpu\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x12\n\nmemory_mib\x18\x02 \x01(\r\"\x89\x01\n\rInferenceInfo\x12\x11\n\tinstalled\x18\x01 \x01(\x08\x12\x16\n\x0e\x65ngine_version\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\x12\x14\n\x0cgpu_reported\x18\x04 \x01(\x08\x12&\n\x04gpus\x18\x05 \x03(\x0b\x32\x18.ivistek.v1.InferenceGpu\"\x1a\n\x08ModelKey\x12\x0e\n\x06sha256\x18\x01 \x01(\t\"\x1f\n\rModelPresence\x12\x0e\n\x06\x65xists\x18\x01 \x01(\x08\"8\n\nModelChunk\x12\x0e\n\x06sha256\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\"\x8b\x01\n\x0bPredictSpec\x12\x14\n\x0cmodel_sha256\x18\x01 \x01(\t\x12\x14\n\x0cimage_sha256\x18\x02 \x01(\t\x12\x18\n\x10image_size_bytes\x18\x03 \x01(\x04\x12\x12\n\nconfidence\x18\x04 \x01(\x01\x12\x12\n\nimage_size\x18\x05 \x01(\r\x12\x0e\n\x06\x64\x65vice\x18\x06 \x01(\t\"R\n\x0cPredictChunk\x12\'\n\x04spec\x18\x01 \x01(\x0b\x32\x17.ivistek.v1.PredictSpecH\x00\x12\x0e\n\x04\x64\x61ta\x18\x02 \x01(\x0cH\x00\x42\t\n\x07payload\"i\n\tDetection\x12\x13\n\x0b\x63lass_index\x18\x01 \x01(\r\x12\x12\n\nconfidence\x18\x02 \x01(\x01\x12\t\n\x01x\x18\x03 \x01(\x01\x12\t\n\x01y\x18\x04 \x01(\x01\x12\r\n\x05width\x18\x05 \x01(\x01\x12\x0e\n\x06height\x18\x06 \x01(\x01\"!\n\tMaskPoint\x12\t\n\x01x\x18\x01 \x01(\x01\x12\t\n\x01y\x18\x02 \x01(\x01\"B\n\x0bMaskContour\x12%\n\x06points\x18\x01 \x03(\x0b\x32\x15.ivistek.v1.MaskPoint\x12\x0c\n\x04hole\x18\x02 \x01(\x08\"b\n\x0cInstanceMask\x12\'\n\x08instance\x18\x01 \x01(\x0b\x32\x15.ivistek.v1.Detection\x12)\n\x08\x63ontours\x18\x02 \x03(\x0b\x32\x17.ivistek.v1.MaskContour\"[\n\x0cPoseKeypoint\x12\r\n\x05index\x18\x01 \x01(\r\x12\t\n\x01x\x18\x02 \x01(\x01\x12\t\n\x01y\x18\x03 \x01(\x01\x12\x17\n\nconfidence\x18\x04 \x01(\x01H\x00\x88\x01\x01\x42\r\n\x0b_confidence\"d\n\x0cInstancePose\x12\'\n\x08instance\x18\x01 \x01(\x0b\x32\x15.ivistek.v1.Detection\x12+\n\tkeypoints\x18\x02 \x03(\x0b\x32\x18.ivistek.v1.PoseKeypoint\"\x9c\x03\n\nPrediction\x12\r\n\x05names\x18\x01 \x03(\t\x12)\n\ndetections\x18\x02 \x03(\x0b\x32\x15.ivistek.v1.Detection\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12\x12\n\nelapsed_ms\x18\x05 \x01(\x01\x12\x15\n\rlimit_reached\x18\x06 \x01(\x08\x12\x10\n\x08model_ms\x18\x07 \x01(\x01\x12\x11\n\tdecode_ms\x18\x08 \x01(\x01\x12\x34\n\x07runtime\x18\t \x03(\x0b\x32#.ivistek.v1.Prediction.RuntimeEntry\x12\x1b\n\x13source_image_sha256\x18\n \x01(\t\x12\x30\n\x0einstance_masks\x18\x0b \x03(\x0b\x32\x18.ivistek.v1.InstanceMask\x12\x30\n\x0einstance_poses\x18\x0c \x03(\x0b\x32\x18.ivistek.v1.InstancePose\x1a.\n\x0cRuntimeEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\x32\x85\x02\n\tInference\x12=\n\x04Info\x12\x1a.ivistek.v1.InferenceEmpty\x1a\x19.ivistek.v1.InferenceInfo\x12;\n\x08HasModel\x12\x14.ivistek.v1.ModelKey\x1a\x19.ivistek.v1.ModelPresence\x12=\n\x0bUploadModel\x12\x16.ivistek.v1.ModelChunk\x1a\x14.ivistek.v1.ModelKey(\x01\x12=\n\x07Predict\x12\x18.ivistek.v1.PredictChunk\x1a\x16.ivistek.v1.Prediction(\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -34,25 +34,37 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_PREDICTION_RUNTIMEENTRY']._loaded_options = None
   _globals['_PREDICTION_RUNTIMEENTRY']._serialized_options = b'8\001'
   _globals['_INFERENCEEMPTY']._serialized_start=42
-  _globals['_INFERENCEEMPTY']._serialized_end=58
-  _globals['_INFERENCEINFO']._serialized_start=60
-  _globals['_INFERENCEINFO']._serialized_end=135
-  _globals['_MODELKEY']._serialized_start=137
-  _globals['_MODELKEY']._serialized_end=163
-  _globals['_MODELPRESENCE']._serialized_start=165
-  _globals['_MODELPRESENCE']._serialized_end=196
-  _globals['_MODELCHUNK']._serialized_start=198
-  _globals['_MODELCHUNK']._serialized_end=254
-  _globals['_PREDICTSPEC']._serialized_start=257
-  _globals['_PREDICTSPEC']._serialized_end=396
-  _globals['_PREDICTCHUNK']._serialized_start=398
-  _globals['_PREDICTCHUNK']._serialized_end=480
-  _globals['_DETECTION']._serialized_start=482
-  _globals['_DETECTION']._serialized_end=587
-  _globals['_PREDICTION']._serialized_start=590
-  _globals['_PREDICTION']._serialized_end=873
-  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_start=827
-  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_end=873
-  _globals['_INFERENCE']._serialized_start=876
-  _globals['_INFERENCE']._serialized_end=1137
+  _globals['_INFERENCEEMPTY']._serialized_end=79
+  _globals['_INFERENCEGPU']._serialized_start=81
+  _globals['_INFERENCEGPU']._serialized_end=129
+  _globals['_INFERENCEINFO']._serialized_start=132
+  _globals['_INFERENCEINFO']._serialized_end=269
+  _globals['_MODELKEY']._serialized_start=271
+  _globals['_MODELKEY']._serialized_end=297
+  _globals['_MODELPRESENCE']._serialized_start=299
+  _globals['_MODELPRESENCE']._serialized_end=330
+  _globals['_MODELCHUNK']._serialized_start=332
+  _globals['_MODELCHUNK']._serialized_end=388
+  _globals['_PREDICTSPEC']._serialized_start=391
+  _globals['_PREDICTSPEC']._serialized_end=530
+  _globals['_PREDICTCHUNK']._serialized_start=532
+  _globals['_PREDICTCHUNK']._serialized_end=614
+  _globals['_DETECTION']._serialized_start=616
+  _globals['_DETECTION']._serialized_end=721
+  _globals['_MASKPOINT']._serialized_start=723
+  _globals['_MASKPOINT']._serialized_end=756
+  _globals['_MASKCONTOUR']._serialized_start=758
+  _globals['_MASKCONTOUR']._serialized_end=824
+  _globals['_INSTANCEMASK']._serialized_start=826
+  _globals['_INSTANCEMASK']._serialized_end=924
+  _globals['_POSEKEYPOINT']._serialized_start=926
+  _globals['_POSEKEYPOINT']._serialized_end=1017
+  _globals['_INSTANCEPOSE']._serialized_start=1019
+  _globals['_INSTANCEPOSE']._serialized_end=1119
+  _globals['_PREDICTION']._serialized_start=1122
+  _globals['_PREDICTION']._serialized_end=1534
+  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_start=1488
+  _globals['_PREDICTION_RUNTIMEENTRY']._serialized_end=1534
+  _globals['_INFERENCE']._serialized_start=1537
+  _globals['_INFERENCE']._serialized_end=1798
 # @@protoc_insertion_point(module_scope)

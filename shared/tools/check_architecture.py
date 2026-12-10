@@ -1,4 +1,4 @@
-"""Validate imports and workspace dependency ownership, including the root station package."""
+"""Validate imports and workspace dependency ownership."""
 
 import ast
 import os
@@ -6,18 +6,14 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVICES = {"ivistek_platform", "ivistek_trainer", "ivistek_inference", "ivistek_station"}
+SERVICES = {"ivistek_platform", "ivistek_trainer", "ivistek_inference", "ivistek_device"}
 
 
 def forbidden(owner: str, dependency: str) -> bool:
     dependency = dependency.split(".")[0].replace("-", "_")
     if dependency in SERVICES and dependency != owner:
         return True
-    if dependency.startswith("ivistek_scene_") and owner not in {"ivistek_platform", dependency}:
-        return True
-    if dependency == "ivistek_plugin_sdk" and not (
-        owner in {"ivistek_platform", "ivistek_plugin_sdk"} or owner.startswith("ivistek_scene_")
-    ):
+    if owner == "ivistek_device" and dependency == "ivistek_inspection_rules":
         return True
     return owner == "ivistek_contracts" and dependency == "ivistek_runtime"
 
@@ -25,7 +21,7 @@ def forbidden(owner: str, dependency: str) -> bool:
 def check(root: Path) -> list[str]:
     issues = []
     manifests = []
-    for folder in ("server", "station", "shared"):
+    for folder in ("server", "shared", "station"):
         for current, directories, files in os.walk(root / folder):
             directories[:] = [
                 name

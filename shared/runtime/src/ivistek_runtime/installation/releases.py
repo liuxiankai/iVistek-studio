@@ -26,7 +26,8 @@ def write_config(path: Path, config: Deployment) -> None:
                 lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
         lines.append("")
         for key, child in children:
-            table(f"{name}.{key}", child)
+            component = json.dumps(key, ensure_ascii=False) if "." in key else key
+            table(f"{name}.{component}", child)
 
     for name, values in config.model_dump(mode="json", exclude_none=True).items():
         table(name, values)
@@ -38,7 +39,7 @@ def write_config(path: Path, config: Deployment) -> None:
 def prepare(
     source: Path,
     root: Path,
-    side: Literal["server", "station"],
+    side: Literal["server"],
     version: str,
     engine: bool,
     prebuilt_web: bool = False,
@@ -133,11 +134,7 @@ def prepare(
         )
         subprocess.run([pnpm, "build"], cwd=target / "server/web", env=env, check=True)
     state = Installation(side=side, active=version, config="unused", engine=engine)
-    modules = (
-        ["ivistek_station"]
-        if side == "station"
-        else ["ivistek_platform", "ivistek_trainer", "ivistek_inference"]
-    )
+    modules = ["ivistek_platform", "ivistek_trainer", "ivistek_inference"]
     if engine:
         modules.extend(["torch", "torchvision", "ultralytics"])
     subprocess.run(

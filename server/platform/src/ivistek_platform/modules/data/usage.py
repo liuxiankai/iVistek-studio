@@ -73,11 +73,6 @@ class StorageOverview:
                 "AND NOT EXISTS (SELECT 1 FROM ai_items a WHERE a.image_id=i.id) "
                 "AND NOT EXISTS (SELECT 1 FROM imports b WHERE b.project_id=i.project_id AND b.state IN ('uploading','queued','running')) LIMIT 10001"
             ).fetchall()
-            evidence = dict(
-                connection.execute(
-                    "SELECT event_count,used_bytes,retention_days,max_storage_mb FROM detection_record_policy WHERE id=1"
-                ).fetchone()
-            )
             purges = [
                 dict(row)
                 for row in connection.execute(
@@ -119,7 +114,6 @@ class StorageOverview:
         return {
             "measured_at": now(),
             "projects": projects,
-            "evidence": evidence,
             "transfers": transfers,
             "purges": purges,
             "reclaimable_bytes": reclaim_bytes,

@@ -17,7 +17,7 @@ from ..maintenance.models import MaintenanceError
 class Installation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     format: Literal[1] = 1
-    side: Literal["server", "station"]
+    side: Literal["server"]
     active: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
     config: str
     previous: str | None = None
@@ -61,10 +61,7 @@ def save(root: Path, state: Installation) -> None:
 
 def deployment(root: Path, state: Installation) -> Deployment:
     config = load(root / state.config)
-    roles = set(config.nodes)
-    if (state.side == "server" and ("station" in roles or "platform" not in roles)) or (
-        state.side == "station" and roles != {"station"}
-    ):
+    if "platform" not in config.nodes:
         raise MaintenanceError("安装端与本机服务配置不一致。")
     return config
 

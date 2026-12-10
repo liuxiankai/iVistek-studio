@@ -13,8 +13,8 @@ def decode_image(content: bytes) -> NDArray[np.uint8]:
     with Image.open(io.BytesIO(content)) as image:
         if image.width * image.height > 40_000_000 or getattr(image, "n_frames", 1) != 1:
             raise ValueError("图片像素过大或不是静态图片")
-        # Station JPEGs have no orientation transform. Keep Pillow's existing semantics
-        # for EXIF-oriented, CMYK, transparent and other imported image formats.
+        # Use the fast JPEG path only when the image needs no orientation transform.
+        # Preserve Pillow's handling of CMYK, transparency and EXIF in other formats.
         if (
             image.format == "JPEG"
             and image.mode in {"RGB", "L"}

@@ -1,0 +1,115 @@
+.validation-report {
+  container-type: inline-size;
+  min-width: 0;
+}
+.validation-overview,
+.report-evidence,
+.report-gallery,
+.report-classes {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.report-secondary {
+  color: var(--ant-color-text-secondary);
+}
+.report-secondary svg {
+  vertical-align: middle;
+}
+.report-summary {
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+}
+.report-statistics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.report-statistics .ant-statistic-content {
+  font-weight: 600;
+}
+.report-f1 .ant-statistic-content {
+  color: var(--ant-color-primary);
+}
+.report-statistics > :nth-child(4) {
+  border-inline-start: 1px solid var(--ant-color-border-secondary);
+  padding-inline-start: 20px;
+}
+.report-issue-count.ant-btn {
+  padding: 0;
+  height: auto;
+  font-size: var(--ant-font-size-heading-3);
+  line-height: var(--ant-line-height-heading-3);
+  font-weight: 600;
+}
+.report-issue-count[aria-pressed='true'] {
+  text-decoration: underline;
+}
+.report-gallery {
+  flex: 2 1 530px;
+}
+.report-classes {
+  flex: 1 1 305px;
+  display: flex;
+  flex-direction: column;
+}
+.report-class-scroll {
+  flex: 1;
+  contain: size;
+  min-height: 160px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.report-class-scroll .ant-table-thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+@container (max-width: 850px) {
+  .report-class-scroll {
+    min-height: min(50vh, 400px);
+  }
+}
+.report-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(205px, 16cqi, 400px)), 1fr));
+  gap: 16px;
+}
+@container (min-width: 1200px) {
+  .report-classes {
+    flex: 0 0 clamp(360px, 29cqi, 560px);
+  }
+}
+.gallery-content {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.report-image {
+  overflow: hidden;
+  min-width: 0;
+  position: relative;
+}
+.report-image-open.ant-btn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+.report-image-open.ant-btn:not(:disabled):hover {
+  background: transparent;
+}
+.report-image:focus-within {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+@container (max-width: 760px) {
+  .report-statistics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .report-statistics > :nth-child(4) {
+    border: 0;
+    padding: 0;
+  }
+}

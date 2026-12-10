@@ -1,6 +1,5 @@
 """Deletion must preserve other projects and remain safe across failures and retries."""
 
-import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
@@ -98,7 +97,7 @@ def test_full_project_deletion_is_atomic_and_cleans_owned_files(dataset):
     assert projects.create(ProjectInput(name=project.name)).id != project.id
 
 
-@pytest.mark.parametrize("kind", ["import", "training", "transfer", "application", "lease"])
+@pytest.mark.parametrize("kind", ["import", "training", "transfer", "lease"])
 def test_busy_project_cannot_be_partially_deleted(dataset, kind):
     projects, project, data, _, datasets, _, ids, _ = dataset
     version, _ = create(datasets, project.id)
@@ -114,11 +113,6 @@ def test_busy_project_cannot_be_partially_deleted(dataset, kind):
             connection.execute(
                 "INSERT INTO project_transfers(id,input_json,direction,project_id,name,state,created_at,updated_at) VALUES (?,'{}','export',?,'export','running',?,?)",
                 (uuid4().hex, project.id, now(), now()),
-            )
-        elif kind == "application":
-            connection.execute(
-                "INSERT INTO detection_apps(id,name,revision,config_json,created_at,updated_at) VALUES (?,'现场应用',1,?,?,?)",
-                (uuid4().hex, json.dumps({"plans": [{"project_id": project.id}]}), now(), now()),
             )
         elif kind == "lease":
             connection.execute(

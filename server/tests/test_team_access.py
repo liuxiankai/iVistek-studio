@@ -71,9 +71,9 @@ def test_first_owner_setup_is_local_atomic_and_persistent(tmp_path, monkeypatch)
             == 200
         )
         assert client.get("/api/account/session").json()["manages_platform"]
-        assert client.get("/api/stations").status_code == 200
+        assert client.get("/api/projects").status_code == 200
         assert client.post("/api/account/logout").status_code == 200
-        assert client.get("/api/stations").status_code == 401
+        assert client.get("/api/projects").status_code == 401
 
 
 def test_legacy_projects_keep_all_references_after_workspace_migration(tmp_path):
@@ -91,6 +91,15 @@ def test_legacy_projects_keep_all_references_after_workspace_migration(tmp_path)
             "INSERT INTO projects VALUES('old','Legacy','legacy','','detect',0,'then','then')"
         )
         conn.execute("INSERT INTO imports VALUES('b','old','Batch','completed','then','then')")
+        conn.executescript(
+            "CREATE TABLE stations(id TEXT PRIMARY KEY);"
+            "CREATE TABLE workflows(id TEXT PRIMARY KEY);"
+            "CREATE TABLE device_workflow_tasks(id TEXT PRIMARY KEY, "
+            "device_id TEXT REFERENCES stations(id), workflow_id TEXT REFERENCES workflows(id));"
+            "INSERT INTO stations VALUES('d');"
+            "INSERT INTO workflows VALUES('w');"
+            "INSERT INTO device_workflow_tasks VALUES('t','d','w');"
+        )
     db.migrate()
     db.migrate()
     with db.connect() as conn:
@@ -100,6 +109,9 @@ def test_legacy_projects_keep_all_references_after_workspace_migration(tmp_path)
             ).fetchone()
         ) == ("old", "default", "old")
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert not conn.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('stations','workflows','device_workflow_tasks')"
+        ).fetchall()
 
 
 def test_team_access_membership_revocation_and_direct_links(tmp_path, monkeypatch):
@@ -176,6 +188,9 @@ def test_team_access_membership_revocation_and_direct_links(tmp_path, monkeypatc
         assert member.get(f"/api/projects/{project}/models/m/download").status_code == 403
         assert member.post(f"/api/projects/{project}/training", json={}).status_code == 403
         assert member.get("/api/storage").status_code == 403
+        assert not member.get("/api/account/session").json()["can_use_inspection"]
+        assert member.get("/api/inspection").status_code == 403
+        assert member.post("/api/inspection/devices", json={"name": "测试"}).status_code == 403
         assert member.get("/api/assistant/threads").status_code == 403
         assert (
             owner.put(
@@ -186,14 +201,28 @@ def test_team_access_membership_revocation_and_direct_links(tmp_path, monkeypatc
         assert member.put(image_url + "/annotation", json=annotation).status_code == 403
         other = owner.post("/api/account/spaces", json={"name": "第二空间"}).json()["id"]
         owner.headers["x-workspace"] = other
-        assert owner.get("/api/stations").status_code == 403
         assert owner.get("/api/projects").json()["total"] == 0
+        assert owner.get("/api/inspection").json() == {"models": [], "devices": [], "templates": []}
+        device = owner.post("/api/inspection/devices", json={"name": "空空间设备"}).json()["id"]
         assert owner.get("/api/projects/" + project).status_code == 404
         assert owner.get("/api/project-transfers/" + transfer + "/download").status_code == 404
         assert owner.post("/api/projects", json={"name": "样本"}).status_code == 201
         assert member.post("/api/account/spaces/" + other + "/select").status_code == 403
         assert owner.post(base + "/select").status_code == 200
         owner.headers["x-workspace"] = "default"
+        assert owner.get("/api/inspection").json()["devices"] == []
+        assert (
+            owner.post(
+                f"/api/inspection/devices/{device}/cameras", json={"name": "相机", "source": "0"}
+            ).status_code
+            == 404
+        )
+        assert (
+            owner.post(
+                "/api/inspection/devices", json={"name": "旧标签页"}, headers={"X-Workspace": other}
+            ).status_code
+            == 409
+        )
         assert (
             owner.put(base + f"/projects/{project}/members/{who}", json={"role": None}).status_code
             == 200
@@ -202,7 +231,6 @@ def test_team_access_membership_revocation_and_direct_links(tmp_path, monkeypatc
         assert member.get("/api/projects").json()["total"] == 0
         assert owner.put(base + "/members/" + who, json={"role": "admin"}).status_code == 200
         assert member.get(base + "/usage").json()["projects"]
-        assert member.get("/api/stations").status_code == 403
         assert member.get(image_url + "/original").status_code == 200
         assert (
             member.delete(

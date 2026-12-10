@@ -16,13 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="iVistek 服务端/工位端安装、运行、升级与回滚")
+    parser = argparse.ArgumentParser(description="iVistek 服务端安装、运行、升级与回滚")
     parser.add_argument(
         "action",
         choices=("install", "run", "stop", "status", "upgrade", "rollback", "recover", "autostart"),
     )
     parser.add_argument("--root", type=Path, required=True, help="独立安装目录")
-    parser.add_argument("--side", choices=("server", "station"))
+    parser.add_argument("--side", choices=("server",))
     parser.add_argument("--config", type=Path, help="首次安装的配置模板；数据写入安装目录")
     parser.add_argument("--release", help="新版本名称；不覆盖已有版本")
     parser.add_argument(
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--account", default="ivistek", help="生成 Linux 自启配置的运行账户")
     args = parser.parse_args(argv)
-    if args.prebuilt_web and (args.action not in {"install", "upgrade"} or args.side == "station"):
+    if args.prebuilt_web and args.action not in {"install", "upgrade"}:
         parser.error("--prebuilt-web 仅用于服务端安装或升级")
     if args.action == "install" and not (args.side and args.config and args.release):
         parser.error("install 需要 --side、--config 和 --release")

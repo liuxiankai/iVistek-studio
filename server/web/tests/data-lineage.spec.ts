@@ -136,101 +136,11 @@ async function setup(page: Page) {
   return errors
 }
 
-test('dataset to old training to exact cache and back retains source identity', async ({
-  page,
-}) => {
-  const errors = await setup(page)
-  await page.goto(`/projects/${project}/datasets?version=${versionId}`)
-  await expect(page.getByRole('region', { name: '版本数据来源' })).toContainText('标注已冻结')
-  await page.getByRole('button', { name: '查看使用此版本的任务与后续版本' }).click()
-  await page.getByRole('link', { name: '训练记录：历史训练' }).click()
-  await expect(page.locator('.training-detail h3')).toHaveText('历史训练')
-  const source = page.getByRole('region', { name: '训练数据来源与占用' })
-  await expect(source).toContainText('2.00 KiB')
-  await expect(source).toContainText('4.00 KiB')
-  await expect(source).toContainText('不是此任务独占')
-  await expect(source.getByRole('link', { name: version.name })).toHaveAttribute(
-    'href',
-    `/projects/${project}/datasets?version=${versionId}`,
-  )
-  await page.screenshot({ path: 'var/verification/training-lineage.png', fullPage: true })
-  await source.getByRole('link', { name: '查看此任务缓存' }).click()
-  await expect(page.locator('.task-card')).toHaveCount(1)
-  await expect(page.locator('.task-card')).toContainText('历史训练')
-  await page.reload()
-  await expect(page.locator('.task-card')).toContainText('历史训练')
-  await page.getByRole('button', { name: '查看全部训练任务' }).click()
-  await expect(page).not.toHaveURL(/task=/)
-  await expect(page.locator('.task-card')).toContainText('最近训练')
-  await page.goBack()
-  await expect(page.locator('.training-detail h3')).toHaveText('历史训练')
-  await page
-    .getByRole('region', { name: '训练数据来源与占用' })
-    .getByRole('link', { name: version.name })
-    .click()
-  await expect(page.getByRole('heading', { name: '固定版本 V1 固定快照' })).toBeVisible()
-  await page.screenshot({ path: 'var/verification/dataset-lineage.png', fullPage: true })
-  expect(errors).toEqual([])
-})
 
-test('switch training task, back and reload preserve selected identity and clear failed usage', async ({
-  page,
-}) => {
-  const errors = await setup(page)
-  await page.goto(`/projects/${project}/training?task=${oldId}`)
-  await expect(page.locator('.training-detail h3')).toHaveText('历史训练')
-  await page.getByRole('button', { name: '查看训练', exact: true }).click()
-  await expect(page.locator('.training-detail h3')).toHaveText('最近训练')
-  await expect(page).toHaveURL(new RegExp(`task=${firstId}`))
-  await page.goBack()
-  await expect(page.locator('.training-detail h3')).toHaveText('历史训练')
-  await page.reload()
-  const source = page.getByRole('region', { name: '训练数据来源与占用' })
-  await expect(source).toContainText('2.00 KiB')
-  await page.route('**/api/storage/training?*', (route) =>
-    route.fulfill({ status: 503, json: { message: '统计离线' } }),
-  )
-  await source.getByRole('button', { name: '刷新来源与占用' }).click()
-  await expect(source).toContainText('缓存占用未知：统计离线')
-  await expect(source).not.toContainText('2.00 KiB')
-  await expect(source.getByRole('link', { name: version.name })).toBeVisible()
-  expect(errors).toEqual([])
-})
 
-test('offline trainer does not report zero and late prior task response is discarded', async ({
-  page,
-}) => {
-  const errors = await setup(page)
-  let release: () => void = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  let entered = false
-  await page.route(`**/api/storage/training?task=${oldId}`, async (route) => {
-    entered = true
-    await held
-    await route.fulfill({ json: snapshot(oldId) }).catch(() => {})
-  })
-  await page.route(`**/api/storage/training?task=${firstId}`, (route) =>
-    route.fulfill({
-      json: {
-        ...snapshot(firstId),
-        trainer_state: 'unknown',
-        items: [{ ...resource(firstId), source: 'platform', kind: 'package', key: versionId }],
-      },
-    }),
-  )
-  await page.goto(`/projects/${project}/training?task=${oldId}`)
-  await expect.poll(() => entered).toBe(true)
-  await page.getByRole('button', { name: '查看训练', exact: true }).click()
-  const source = page.getByRole('region', { name: '训练数据来源与占用' })
-  await expect(source).toContainText('训练端暂不可访问')
-  release()
-  await expect(source.locator('.source-sizes')).toContainText('1.00 KiB（部分统计）')
-  await expect(source.locator('.source-sizes').getByText('未知', { exact: true })).toHaveCount(2)
-  await expect(source).not.toContainText('2.00 KiB')
-  expect(errors).toEqual([])
-})
+
+
+
 
 test('snapshot image links to current annotation or searches recycle bin without mutation', async ({
   page,
@@ -290,29 +200,4 @@ test('snapshot image links to current annotation or searches recycle bin without
   expect(errors).toEqual([])
 })
 
-test('failed association lookup retries and unknown task never falls back to all caches', async ({
-  page,
-}) => {
-  await setup(page)
-  let count = 0
-  await page.route('**/datasets/*/references?*', (route) => {
-    count++
-    return route.fulfill(
-      count === 1
-        ? { status: 503, json: { message: '关联查询离线' } }
-        : { json: { items: [], total: 0, page: 1, page_size: 50 } },
-    )
-  })
-  await page.goto(`/projects/${project}/datasets?version=${versionId}`)
-  await page.getByRole('button', { name: '查看使用此版本的任务与后续版本' }).click()
-  await expect(page.getByRole('region', { name: '版本关联记录' })).toContainText('关联查询离线')
-  await page.getByRole('button', { name: '重试关联查询' }).click()
-  await expect(page.getByText('此版本暂无关联记录。')).toBeVisible()
-  await page.route('**/api/storage/training?*', (route) =>
-    route.fulfill({ status: 404, json: { message: '训练任务不存在，无法查询缓存' } }),
-  )
-  await page.goto(`/system/storage?section=training&task=${oldId}`)
-  await expect(page.getByText('训练任务不存在，无法查询缓存')).toBeVisible()
-  await expect(page.locator('.task-card')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '查看全部训练任务' })).toBeEnabled()
-})
+

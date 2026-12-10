@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { mutable as reactive } from '../../lib/viewModel'
 
 export const assistantWindow = reactive({
   open: false,

@@ -31,24 +31,13 @@ def test_credentials_binding_and_web_boundaries(node, monkeypatch):
         node.endpoint.token()
 
 
-def test_station_has_only_server_reference_and_no_remote_paths(root):
-    deployment = load(root / "deploy/station.toml")
-    assert list(deployment.nodes) == ["station"]
-    assert set(deployment.remotes) == {"platform"}
-    assert not hasattr(deployment.remotes["platform"], "data_dir")
-    data = deployment.model_dump()
-    data["remotes"]["platform"]["data_dir"] = "server-private-path"
-    with pytest.raises(ValidationError):
-        Deployment.model_validate(data)
-
-
 def test_service_data_ownership_and_rejected_mode_field(root):
     config = load(root / "deploy/server.toml").model_dump()
     assert len(config["nodes"]) == 3
     config["nodes"]["trainer"]["data_dir"] = config["nodes"]["platform"]["data_dir"] / "nested"
     with pytest.raises(ValidationError):
         Deployment.model_validate(config)
-    data = tomllib.loads((root / "deploy/station.toml").read_text(encoding="utf-8"))
+    data = tomllib.loads((root / "deploy/server.toml").read_text(encoding="utf-8"))
     data["mode"] = "server"
     with pytest.raises(ValidationError):
         Deployment.model_validate(data)
@@ -56,13 +45,7 @@ def test_service_data_ownership_and_rejected_mode_field(root):
 
 def test_composition_keeps_storage_and_accepts_remote_training(root):
     server = load(root / "deploy/server.toml")
-    station = load(root / "deploy/station.toml")
-    combined = compose([server, station])
-    assert set(combined.nodes) == {"platform", "trainer", "inference", "station"}
-    assert not combined.remotes
-    assert combined.nodes["platform"].data_dir == server.nodes["platform"].data_dir
     assert server.nodes["platform"].data_dir == root / "server/var/platform"
-    assert station.nodes["station"].data_dir == root / "station/var/station"
     data = server.model_dump()
     trainer = data["nodes"].pop("trainer")
     data["remotes"]["trainer"] = {key: trainer[key] for key in ("service_id", "endpoint")}
@@ -73,9 +56,12 @@ def test_composition_keeps_storage_and_accepts_remote_training(root):
     assert compose([separated, worker]) == server
     with pytest.raises(ValueError, match="重复"):
         compose([server, server])
-    station.remotes["platform"].service_id = "another-platform"
+    data["remotes"]["trainer"]["data_dir"] = "private"
+    with pytest.raises(ValidationError):
+        Deployment.model_validate(data)
+    separated.remotes["trainer"].service_id = "different-trainer"
     with pytest.raises(ValueError, match="不匹配"):
-        compose([server, station])
+        compose([separated, worker])
 
 
 def test_missing_dependencies_and_conflicting_nodes_are_rejected(root):
@@ -84,17 +70,6 @@ def test_missing_dependencies_and_conflicting_nodes_are_rejected(root):
         Deployment(nodes={})
     with pytest.raises(ValidationError, match="训练和推理"):
         Deployment(nodes={"platform": server.nodes["platform"]})
-    station = load(root / "deploy/station.toml")
-    with pytest.raises(ValidationError, match="平台连接"):
-        Deployment(nodes=station.nodes)
-    with pytest.raises(ValidationError, match="仅连接平台"):
-        Deployment(
-            nodes=station.nodes,
-            remotes={
-                **station.remotes,
-                "trainer": Remote(service_id="trainer", endpoint=server.nodes["trainer"].endpoint),
-            },
-        )
     with pytest.raises(ValidationError, match="同时声明"):
         Deployment(
             nodes=server.nodes,
@@ -132,27 +107,24 @@ def test_health_auth_protocol_and_no_false_business_capabilities(node):
     assert inspect("platform", node).state == "offline"
 
 
-def test_boundary_scanner_checks_station_and_shared(tmp_path, root):
+def test_boundary_scanner_checks_service_and_shared(tmp_path, root):
     spec = importlib.util.spec_from_file_location(
         "architecture", root / "shared/tools/check_architecture.py"
     )
     checker = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(checker)
     assert checker.check(root) == []
-    base = tmp_path / "station"
-    source = base / "src/ivistek_station"
+    base = tmp_path / "server/inference"
+    source = base / "src/ivistek_inference"
     source.mkdir(parents=True)
     (base / "pyproject.toml").write_text(
-        '[project]\nname="ivistek-station"\ndependencies=["ivistek-trainer"]', encoding="utf-8"
+        '[project]\nname="ivistek-inference"\ndependencies=["ivistek-trainer"]', encoding="utf-8"
     )
     (source / "invalid.py").write_text(
-        "import ivistek_platform\nimport ivistek_scene_brake_valve\n", encoding="utf-8"
+        "import ivistek_platform\nimport ivistek_trainer\n", encoding="utf-8"
     )
     issues = checker.check(tmp_path)
     assert len(issues) == 3
     assert checker.forbidden("ivistek_runtime", "ivistek_platform")
     assert checker.forbidden("ivistek_contracts", "ivistek-runtime")
-    assert checker.forbidden("ivistek_station", "ivistek-plugin-sdk")
-    assert checker.forbidden("ivistek_plugin_sdk", "ivistek_inference")
-    assert not checker.forbidden("ivistek_scene_detection", "ivistek_plugin_sdk")
-    assert not checker.forbidden("ivistek_scene_detection", "ivistek_scene_detection")
+    assert not checker.forbidden("ivistek_inference", "ivistek_runtime")

@@ -12,13 +12,8 @@ resolution-markers = [
 [manifest]
 members = [
     "ivistek-inference",
+    "ivistek-inspection-rules",
     "ivistek-platform",
-    "ivistek-plugin-sdk",
-    "ivistek-scene-brake-valve",
-    "ivistek-scene-detection",
-    "ivistek-scene-label",
-    "ivistek-scene-presence",
-    "ivistek-scene-quantity",
     "ivistek-server",
     "ivistek-trainer",
 ]
@@ -513,19 +508,34 @@ requires-dist = [
 provides-extras = ["engine"]
 
 [[package]]
+name = "ivistek-inspection-rules"
+version = "0.1.0"
+source = { editable = "plugins/inspection_rules" }
+dependencies = [
+    { name = "numpy", version = "2.2.6", source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }, marker = "sys_platform != 'darwin'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }, marker = "sys_platform == 'darwin'" },
+    { name = "opencv-python" },
+    { name = "pillow" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2,<3" },
+    { name = "opencv-python", specifier = ">=4.11,<5" },
+    { name = "pillow", specifier = ">=12,<13" },
+    { name = "pydantic", specifier = ">=2.10,<3" },
+]
+
+[[package]]
 name = "ivistek-platform"
 version = "0.1.0"
 source = { editable = "platform" }
 dependencies = [
     { name = "av" },
     { name = "fastapi" },
-    { name = "ivistek-plugin-sdk" },
+    { name = "ivistek-inspection-rules" },
     { name = "ivistek-runtime" },
-    { name = "ivistek-scene-brake-valve" },
-    { name = "ivistek-scene-detection" },
-    { name = "ivistek-scene-label" },
-    { name = "ivistek-scene-presence" },
-    { name = "ivistek-scene-quantity" },
     { name = "pillow" },
     { name = "uvicorn" },
 ]
@@ -534,27 +544,11 @@ dependencies = [
 requires-dist = [
     { name = "av", specifier = ">=16,<17" },
     { name = "fastapi", specifier = ">=0.118,<1" },
-    { name = "ivistek-plugin-sdk", editable = "plugins/sdk" },
+    { name = "ivistek-inspection-rules", editable = "plugins/inspection_rules" },
     { name = "ivistek-runtime", editable = "../shared/runtime" },
-    { name = "ivistek-scene-brake-valve", editable = "plugins/brake_valve" },
-    { name = "ivistek-scene-detection", editable = "plugins/detection" },
-    { name = "ivistek-scene-label", editable = "plugins/label" },
-    { name = "ivistek-scene-presence", editable = "plugins/presence" },
-    { name = "ivistek-scene-quantity", editable = "plugins/quantity" },
     { name = "pillow", specifier = ">=12,<13" },
     { name = "uvicorn", specifier = ">=0.32,<1" },
 ]
-
-[[package]]
-name = "ivistek-plugin-sdk"
-version = "0.4.0"
-source = { editable = "plugins/sdk" }
-dependencies = [
-    { name = "pydantic" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.12,<3" }]
 
 [[package]]
 name = "ivistek-runtime"
@@ -574,68 +568,6 @@ requires-dist = [
     { name = "psutil", specifier = ">=7,<8" },
     { name = "pydantic", specifier = ">=2.10,<3" },
 ]
-
-[[package]]
-name = "ivistek-scene-brake-valve"
-version = "1.2.0"
-source = { editable = "plugins/brake_valve" }
-dependencies = [
-    { name = "ivistek-plugin-sdk" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "ivistek-plugin-sdk", editable = "plugins/sdk" }]
-
-[[package]]
-name = "ivistek-scene-detection"
-version = "1.3.0"
-source = { editable = "plugins/detection" }
-dependencies = [
-    { name = "ivistek-plugin-sdk" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "ivistek-plugin-sdk", editable = "plugins/sdk" }]
-
-[[package]]
-name = "ivistek-scene-label"
-version = "0.2.0"
-source = { editable = "plugins/label" }
-dependencies = [
-    { name = "ivistek-plugin-sdk" },
-    { name = "numpy", version = "2.2.6", source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }, marker = "sys_platform != 'darwin'" },
-    { name = "numpy", version = "2.5.4", source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }, marker = "sys_platform == 'darwin'" },
-    { name = "opencv-python" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "ivistek-plugin-sdk", editable = "plugins/sdk" },
-    { name = "numpy", specifier = ">=2,<3" },
-    { name = "opencv-python", specifier = ">=4.11,<5" },
-]
-
-[[package]]
-name = "ivistek-scene-presence"
-version = "1.0.0"
-source = { editable = "plugins/presence" }
-dependencies = [
-    { name = "ivistek-plugin-sdk" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "ivistek-plugin-sdk", editable = "plugins/sdk" }]
-
-[[package]]
-name = "ivistek-scene-quantity"
-version = "1.0.0"
-source = { editable = "plugins/quantity" }
-dependencies = [
-    { name = "ivistek-plugin-sdk" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "ivistek-plugin-sdk", editable = "plugins/sdk" }]
 
 [[package]]
 name = "ivistek-server"

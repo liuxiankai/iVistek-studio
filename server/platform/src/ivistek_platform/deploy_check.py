@@ -12,12 +12,7 @@ from .modules.projects.deletion import PROJECT_JOBS
 
 def active_work(database: Path) -> list[str]:
     checks = [(table, f"state NOT IN {states}", label) for table, states, label in PROJECT_JOBS]
-    checks.extend(
-        [
-            ("detection_sessions", "state IN ('loading','waiting','running')", "现场检测"),
-            ("assistant_actions", "state='executing'", "助手操作"),
-        ]
-    )
+    checks.append(("assistant_actions", "state='executing'", "助手操作"))
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         return [

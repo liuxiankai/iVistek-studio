@@ -6,14 +6,12 @@ from fastapi import Request
 
 from ...infrastructure.database import Database
 from ..projects.models import BusinessError
-from .service import Accounts, event, project_role
+from .service import Accounts, can_use_inspection, event, project_role
 
 COOKIE = "ivistek_session"
 PUBLIC = {"/api/account/session", "/api/account/login", "/api/account/accept", "/api/account/setup"}
 PLATFORM_RESOURCES = {
     "/api/system",
-    "/api/stations",
-    "/api/detection",
     "/api/storage",
     "/api/assistant",
 }
@@ -47,13 +45,28 @@ GET:/models/{model_id}/exports/{export_id}/download POST:/models/{model_id}/expo
 GET:/datasets/{version_id}/deletion-preview POST:/datasets/{version_id}/delete
 POST:/recycle-bin/purge-preview POST:/recycle-bin/restore POST:/recycle-bin/purge""".split()
 )
+INSPECTION_MANAGER = {"POST:/devices", "POST:/devices/{device}/cameras"}
+INSPECTION_ENGINEER = set(
+    """GET:/ POST:/workflow-check POST:/reference-sample POST:/templates PUT:/templates/{identifier}
+GET:/apps/{app}/results GET:/apps/{app}/results/{cycle}/frames/{sequence}
+POST:/devices/{device}/apps PUT:/devices/{device}/apps/{app}
+POST:/devices/{device}/apps/{app}/publish POST:/devices/{device}/apps/{app}/withdraw
+POST:/devices/{device}/cameras/{camera}/snapshot
+POST:/previews POST:/previews/{preview_id}/frames/{sequence} POST:/previews/{preview_id}/finish""".split()
+)
 
 
 def authorize(db: Database, request: Request) -> None:
     path = request.scope["route"].path
     if path in PUBLIC:
         return
-    with db.connect() as conn:
+    inspection = path == "/api/inspection" or path.startswith("/api/inspection/")
+    audit_inspection = (
+        inspection
+        and request.method != "GET"
+        and path != "/api/inspection/previews/{preview_id}/frames/{sequence}"
+    )
+    with db.connect(write=audit_inspection) as conn:
         actor = Accounts.actor(conn, request.cookies.get(COOKIE, ""))
         request.state.actor = actor
         if path.startswith("/api/account/"):
@@ -63,6 +76,18 @@ def authorize(db: Database, request: Request) -> None:
         expected = request.headers.get("x-workspace")
         if expected is not None and expected != actor.workspace:
             raise BusinessError(409, "工作空间已切换，请刷新页面")
+        if inspection:
+            operation = request.method + ":" + (path.removeprefix("/api/inspection") or "/")
+            if not (
+                (operation in INSPECTION_MANAGER and actor.manages)
+                or (operation in INSPECTION_ENGINEER and can_use_inspection(conn, actor))
+            ):
+                raise BusinessError(403, "当前账号没有此现场检测操作权限")
+            if request.method != "GET" and expected != actor.workspace:
+                raise BusinessError(409, "请确认当前工作空间后重试")
+            if audit_inspection:
+                event(conn, actor, "请求 " + operation, request.url.path)
+            return
         if any(path == base or path.startswith(base + "/") for base in PLATFORM_RESOURCES):
             if actor.manages_platform:
                 return

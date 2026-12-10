@@ -78,7 +78,7 @@ def check(
                     Check(f"{role} 证书", "fail", "证书不可读取、格式无效或私钥不匹配。")
                 )
     for role, node in config.nodes.items():
-        side = "station" if role == "station" else "server"
+        side = "server"
         binary = (
             project / side / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         )

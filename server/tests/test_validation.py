@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -275,6 +276,24 @@ def test_empty_split_invalid_parameters_and_model_class_mismatch(evaluation, mon
     with pytest.raises(ValueError, match="实际类别"):
         service.evaluate(row(service, project, run["id"]))
     assert service.get(project.id, run["id"])["completed"] == 0
+
+
+def test_gpu_inventory_preserves_unreported_and_empty_results(inference, monkeypatch):
+    _, client = inference
+
+    def reply(output, status=0):
+        return lambda cmd, **_: subprocess.CompletedProcess(cmd, status, output, "")
+
+    monkeypatch.setattr(subprocess, "run", reply("NVIDIA GPU A, 8192\nNVIDIA GPU B, 24576\n"))
+    assert client.info()["gpus"] is None
+    assert client.info(include_gpu=True)["gpus"] == [
+        {"name": "NVIDIA GPU A", "memory_mib": 8192},
+        {"name": "NVIDIA GPU B", "memory_mib": 24576},
+    ]
+    monkeypatch.setattr(subprocess, "run", reply(""))
+    assert client.info(include_gpu=True)["gpus"] == []
+    monkeypatch.setattr(subprocess, "run", reply("", 9))
+    assert client.info(include_gpu=True)["gpus"] is None
 
 
 def test_rpc_rejects_unauthorized_corrupt_and_oversize_payloads(inference, tmp_path):

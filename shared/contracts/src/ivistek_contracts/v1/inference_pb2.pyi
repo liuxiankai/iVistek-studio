@@ -7,18 +7,32 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class InferenceEmpty(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
+    __slots__ = ("include_gpu",)
+    INCLUDE_GPU_FIELD_NUMBER: _ClassVar[int]
+    include_gpu: bool
+    def __init__(self, include_gpu: bool = ...) -> None: ...
+
+class InferenceGpu(_message.Message):
+    __slots__ = ("name", "memory_mib")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    MEMORY_MIB_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    memory_mib: int
+    def __init__(self, name: _Optional[str] = ..., memory_mib: _Optional[int] = ...) -> None: ...
 
 class InferenceInfo(_message.Message):
-    __slots__ = ("installed", "engine_version", "message")
+    __slots__ = ("installed", "engine_version", "message", "gpu_reported", "gpus")
     INSTALLED_FIELD_NUMBER: _ClassVar[int]
     ENGINE_VERSION_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    GPU_REPORTED_FIELD_NUMBER: _ClassVar[int]
+    GPUS_FIELD_NUMBER: _ClassVar[int]
     installed: bool
     engine_version: str
     message: str
-    def __init__(self, installed: bool = ..., engine_version: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
+    gpu_reported: bool
+    gpus: _containers.RepeatedCompositeFieldContainer[InferenceGpu]
+    def __init__(self, installed: bool = ..., engine_version: _Optional[str] = ..., message: _Optional[str] = ..., gpu_reported: bool = ..., gpus: _Optional[_Iterable[_Union[InferenceGpu, _Mapping]]] = ...) -> None: ...
 
 class ModelKey(_message.Message):
     __slots__ = ("sha256",)
@@ -82,8 +96,52 @@ class Detection(_message.Message):
     height: float
     def __init__(self, class_index: _Optional[int] = ..., confidence: _Optional[float] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., width: _Optional[float] = ..., height: _Optional[float] = ...) -> None: ...
 
+class MaskPoint(_message.Message):
+    __slots__ = ("x", "y")
+    X_FIELD_NUMBER: _ClassVar[int]
+    Y_FIELD_NUMBER: _ClassVar[int]
+    x: float
+    y: float
+    def __init__(self, x: _Optional[float] = ..., y: _Optional[float] = ...) -> None: ...
+
+class MaskContour(_message.Message):
+    __slots__ = ("points", "hole")
+    POINTS_FIELD_NUMBER: _ClassVar[int]
+    HOLE_FIELD_NUMBER: _ClassVar[int]
+    points: _containers.RepeatedCompositeFieldContainer[MaskPoint]
+    hole: bool
+    def __init__(self, points: _Optional[_Iterable[_Union[MaskPoint, _Mapping]]] = ..., hole: bool = ...) -> None: ...
+
+class InstanceMask(_message.Message):
+    __slots__ = ("instance", "contours")
+    INSTANCE_FIELD_NUMBER: _ClassVar[int]
+    CONTOURS_FIELD_NUMBER: _ClassVar[int]
+    instance: Detection
+    contours: _containers.RepeatedCompositeFieldContainer[MaskContour]
+    def __init__(self, instance: _Optional[_Union[Detection, _Mapping]] = ..., contours: _Optional[_Iterable[_Union[MaskContour, _Mapping]]] = ...) -> None: ...
+
+class PoseKeypoint(_message.Message):
+    __slots__ = ("index", "x", "y", "confidence")
+    INDEX_FIELD_NUMBER: _ClassVar[int]
+    X_FIELD_NUMBER: _ClassVar[int]
+    Y_FIELD_NUMBER: _ClassVar[int]
+    CONFIDENCE_FIELD_NUMBER: _ClassVar[int]
+    index: int
+    x: float
+    y: float
+    confidence: float
+    def __init__(self, index: _Optional[int] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., confidence: _Optional[float] = ...) -> None: ...
+
+class InstancePose(_message.Message):
+    __slots__ = ("instance", "keypoints")
+    INSTANCE_FIELD_NUMBER: _ClassVar[int]
+    KEYPOINTS_FIELD_NUMBER: _ClassVar[int]
+    instance: Detection
+    keypoints: _containers.RepeatedCompositeFieldContainer[PoseKeypoint]
+    def __init__(self, instance: _Optional[_Union[Detection, _Mapping]] = ..., keypoints: _Optional[_Iterable[_Union[PoseKeypoint, _Mapping]]] = ...) -> None: ...
+
 class Prediction(_message.Message):
-    __slots__ = ("names", "detections", "width", "height", "elapsed_ms", "limit_reached", "model_ms", "decode_ms", "runtime")
+    __slots__ = ("names", "detections", "width", "height", "elapsed_ms", "limit_reached", "model_ms", "decode_ms", "runtime", "source_image_sha256", "instance_masks", "instance_poses")
     class RuntimeEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -100,6 +158,9 @@ class Prediction(_message.Message):
     MODEL_MS_FIELD_NUMBER: _ClassVar[int]
     DECODE_MS_FIELD_NUMBER: _ClassVar[int]
     RUNTIME_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_IMAGE_SHA256_FIELD_NUMBER: _ClassVar[int]
+    INSTANCE_MASKS_FIELD_NUMBER: _ClassVar[int]
+    INSTANCE_POSES_FIELD_NUMBER: _ClassVar[int]
     names: _containers.RepeatedScalarFieldContainer[str]
     detections: _containers.RepeatedCompositeFieldContainer[Detection]
     width: int
@@ -109,4 +170,7 @@ class Prediction(_message.Message):
     model_ms: float
     decode_ms: float
     runtime: _containers.ScalarMap[str, str]
-    def __init__(self, names: _Optional[_Iterable[str]] = ..., detections: _Optional[_Iterable[_Union[Detection, _Mapping]]] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., elapsed_ms: _Optional[float] = ..., limit_reached: bool = ..., model_ms: _Optional[float] = ..., decode_ms: _Optional[float] = ..., runtime: _Optional[_Mapping[str, str]] = ...) -> None: ...
+    source_image_sha256: str
+    instance_masks: _containers.RepeatedCompositeFieldContainer[InstanceMask]
+    instance_poses: _containers.RepeatedCompositeFieldContainer[InstancePose]
+    def __init__(self, names: _Optional[_Iterable[str]] = ..., detections: _Optional[_Iterable[_Union[Detection, _Mapping]]] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., elapsed_ms: _Optional[float] = ..., limit_reached: bool = ..., model_ms: _Optional[float] = ..., decode_ms: _Optional[float] = ..., runtime: _Optional[_Mapping[str, str]] = ..., source_image_sha256: _Optional[str] = ..., instance_masks: _Optional[_Iterable[_Union[InstanceMask, _Mapping]]] = ..., instance_poses: _Optional[_Iterable[_Union[InstancePose, _Mapping]]] = ...) -> None: ...

@@ -1,0 +1,13 @@
+# 在设备管理中登记后，替换为页面显示的设备 ID。
+device_id = "00000000000000000000000000000000"
+
+[platform]
+address = "127.0.0.1:45101"
+token_env = "IVISTEK_DEVICE_TOKEN"
+
+[controller]
+service_id = "inspection-control"
+data_dir = "var/device"
+[controller.endpoint]
+address = "127.0.0.1:45201"
+token_env = "IVISTEK_CONTROL_TOKEN"

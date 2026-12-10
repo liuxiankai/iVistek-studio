@@ -176,9 +176,7 @@ def plan_restore(config: Deployment, source: Path) -> Manifest:
     manifest = verify(source)
     identities = {role: node.service_id for role, node in config.nodes.items()}
     if identities != manifest.services:
-        raise MaintenanceError(
-            "备份服务范围或 service_id 与目标配置不同，请使用对应配置；不能克隆工位身份。"
-        )
+        raise MaintenanceError("备份服务范围或 service_id 与目标配置不同，请使用对应配置。")
     # Validate every target before creating locks, staging or copying any content.
     for node in config.nodes.values():
         root = absolute(node.data_dir)

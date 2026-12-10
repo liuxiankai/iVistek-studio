@@ -18,8 +18,6 @@ from ivistek_platform.modules.annotations.assistance import (
 from ivistek_platform.modules.annotations.service import AnnotationInput, Box
 from ivistek_platform.modules.projects.models import BusinessError, CategoryInput, ProjectInput
 from pydantic import ValidationError
-from test_detection import create_session
-from test_detection import live as live_fixture
 from test_validation import dataset as dataset_fixture
 from test_validation import evaluation as evaluation_fixture
 from test_validation import inference as inference
@@ -27,7 +25,7 @@ from test_validation import services as services
 from test_validation import trainer as trainer
 from test_validation import training as training
 
-dataset, evaluation, live = dataset_fixture, evaluation_fixture, live_fixture
+dataset, evaluation = dataset_fixture, evaluation_fixture
 
 
 @pytest.fixture
@@ -268,18 +266,6 @@ def test_float32_image_edge_is_clamped_to_valid_annotation(assistance, monkeypat
     candidate = {k: v for k, v in reply["candidates"][0].items() if k != "confidence"}
     box = Box.model_validate(candidate)
     assert box.x + box.width <= 1 and box.y + box.height <= 1
-
-
-def test_active_field_detection_blocks_assistance_before_rpc(assistance, live, monkeypatch):
-    service, project, image, values, _ = assistance
-    create_session(live)
-
-    def unexpected(*args):
-        raise AssertionError("must reject before inference upload")
-
-    monkeypatch.setattr(service.client, "upload", unexpected)
-    with pytest.raises(BusinessError, match="现场检测"):
-        service.generate(project, image, values, threading.Event())
 
 
 @pytest.mark.parametrize(

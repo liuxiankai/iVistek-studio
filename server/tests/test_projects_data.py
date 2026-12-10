@@ -87,7 +87,8 @@ def test_project_categories_conflicts_and_archive_survive_restart(services):
     assert restarted.get(project.id).archived
     assert restarted.categories(project.id)[0].id == category.id
     restarted.archive(project.id, False)
-    assert restarted.list_projects("制动", False, 1, 12)["total"] == 1
+    listing = restarted.list_projects("制动", False, 1, 12)
+    assert (listing["total"], listing["category_count"]) == (1, 1)
 
 
 def test_import_reports_duplicate_corruption_and_preserves_original(services):
@@ -126,6 +127,9 @@ def test_image_reference_guard_and_project_isolation(services):
     data.submit(project.id, batch["id"])
     drain(data)
     other = projects.create(ProjectInput(name="其他项目"))
+    assert projects.list_projects("", False, 1, 1)["image_count"] == 1
+    assert projects.list_projects("其他", False, 1, 12)["image_count"] == 0
+    assert projects.list_projects("", False, 1, 12, member="unassigned")["image_count"] == 0
     with pytest.raises(BusinessError):
         data.image(other.id, image_id)
     with pytest.raises(BusinessError):
@@ -141,6 +145,7 @@ def test_image_reference_guard_and_project_isolation(services):
         connection.execute("DELETE FROM image_references")
     data.delete_image(project.id, image_id)
     assert data.images(project.id, "", "", 1, 48)["total"] == 0
+    assert projects.list_projects("", False, 1, 12)["image_count"] == 0
     assert data.files.original(
         image_id
     ).exists()  # Soft deletion does not break the physical archive.

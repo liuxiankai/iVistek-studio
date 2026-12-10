@@ -1,10 +1,9 @@
 """Opt-in tests against actual executables; no production data or fixed ports.
 
-Set IVISTEK_COMPILED_PLATFORM/STATION to the built executable paths.
+Set IVISTEK_COMPILED_PLATFORM and IVISTEK_COMPILED_INFERENCE to the built executable paths.
 """
 
 import hashlib
-import io
 import os
 import shutil
 import sqlite3
@@ -116,42 +115,12 @@ def wait_for(action, process, timeout=45):
     pytest.fail("Compiled service did not complete the operation before timeout")
 
 
-def test_compiled_web_plugin_discovery_station_registration_and_video(
-    tmp_path, evaluation, monkeypatch
-):
-    platform, station = executable("platform"), executable("station")
-    validation, project, options, remote = evaluation
-    original_predict = remote.engine.predict
-
-    def predict(*args):
-        result = original_predict(*args)
-        result.width, result.height = 320, 240
-        return result
-
-    monkeypatch.setattr(remote.engine, "predict", predict)
-    monkeypatch.setattr(
-        remote, "Info", lambda request, context: inference_pb.InferenceInfo(installed=True)
-    )
-    import av
-    import cv2
-    import numpy as np
-
-    video = tmp_path / "sample.avi"
-    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 25, (320, 240))
-    assert writer.isOpened()
-    try:
-        for index in range(75):
-            writer.write(np.full((240, 320, 3), index * 3, dtype=np.uint8))
-    finally:
-        writer.release()
+def test_compiled_platform_serves_projects_and_web(tmp_path, evaluation):
+    platform = executable("platform")
+    validation, project, _, remote = evaluation
     platform_node = Node(
         service_id="compiled-platform",
         data_dir=tmp_path / "compiled-platform-data",
-        endpoint=Endpoint(address=f"127.0.0.1:{free_port()}"),
-    )
-    station_node = Node(
-        service_id="compiled-station",
-        data_dir=tmp_path / "station",
         endpoint=Endpoint(address=f"127.0.0.1:{free_port()}"),
     )
     remotes = {
@@ -170,19 +139,8 @@ def test_compiled_web_plugin_discovery_station_registration_and_video(
     config = Deployment(
         nodes={"platform": platform_node}, remotes=remotes, web=Web(port=free_port())
     )
-    server_config, station_config = tmp_path / "server.toml", tmp_path / "station.toml"
+    server_config = tmp_path / "server.toml"
     write_config(server_config, config)
-    write_config(
-        station_config,
-        Deployment(
-            nodes={"station": station_node},
-            remotes={
-                "platform": Remote(
-                    service_id=platform_node.service_id, endpoint=platform_node.endpoint
-                )
-            },
-        ),
-    )
     token = os.environ["IVISTEK_RPC_TOKEN"]
     with (
         running(platform, server_config, tmp_path, token) as platform_process,
@@ -194,107 +152,10 @@ def test_compiled_web_plugin_discovery_station_registration_and_video(
         sign_in_owner(client)
         page = client.get("/")
         assert page.status_code == 200 and '<div id="app">' in page.text
-        for route in ("/projects", "/detection", "/detection-records", "/stations", "/system"):
+        for route in ("/projects", "/system"):
             response = client.get(route)
             assert response.status_code == 200 and response.text == page.text, route
-        records = client.get("/api/detection/records")
-        assert records.status_code == 200 and "items" in records.json()
-        plugins = client.get("/api/detection/plugins").json()
-        assert {item["id"] for item in plugins} >= {
-            "object_detection",
-            "quantity_check",
-            "presence_check",
-            "brake_valve",
-        }
-        assert all(item["available"] for item in client.get("/api/detection/plugins/status").json())
-        with running(station, station_config, tmp_path, token) as station_process:
-            station_id = station_node.service_id
-            wait_for(
-                lambda: client.get(f"/api/stations/{station_id}").status_code == 200,
-                station_process,
-            )
-            source_id = uuid4().hex
-            response = client.put(
-                f"/api/stations/{station_id}/configuration",
-                json={
-                    "revision": 0,
-                    "request_id": uuid4().hex,
-                    "name": "Compiled station",
-                    "sources": [
-                        {
-                            "id": source_id,
-                            "name": "Video",
-                            "kind": "file",
-                            "address": str(video),
-                            "preview_fps": 25,
-                            "preview_width": 320,
-                        }
-                    ],
-                },
-            )
-            assert response.status_code == 200, response.text
-            preview = f"/api/stations/{station_id}/sources/{source_id}/preview"
-            wait_for(lambda: client.get(preview).status_code == 200, station_process)
-            content = bytearray()
-            with client.stream("GET", preview + "/video") as response:
-                assert response.status_code == 200
-                for chunk in response.iter_bytes():
-                    content.extend(chunk)
-                    if len(content) > 10000:
-                        break
-            with av.open(io.BytesIO(content)) as container:
-                frames = list(container.decode(video=0))
-            assert len(frames) >= 2
-            assert all(frame.width == 320 and frame.height == 240 for frame in frames)
-            response = client.post(
-                "/api/detection/apps",
-                json={
-                    "request_id": uuid4().hex,
-                    "name": "Compiled scene",
-                    "station_id": station_id,
-                    "duration_seconds": 60,
-                    "plans": [
-                        {
-                            "id": "default",
-                            "name": "Default",
-                            "inspection_item": "default",
-                            "project_id": project.id,
-                            "source_id": source_id,
-                            "model_id": options.model_id.hex,
-                            "image_size": 64,
-                        }
-                    ],
-                },
-            )
-            assert response.status_code == 201, response.text
-            app = response.json()
-            response = client.post(
-                f"/api/detection/apps/{app['id']}/sessions",
-                json={"request_id": uuid4().hex, "revision": 1},
-            )
-            assert response.status_code == 201, response.text
-            session_id = response.json()["id"]
-
-            def observed():
-                row = client.get(f"/api/detection/sessions/{session_id}").json()
-                assert row["state"] != "failed", row
-                return client.get(f"/api/detection/sessions/{session_id}/latest").json()
-
-            latest = wait_for(observed, platform_process)
-            assert latest["scene"]["outcome"] == "pass"
-            assert latest["judgment"]["scope"] == "current"
-            assert sum(latest["scene"]["counts"].values()) == 2
-            assert client.post(f"/api/detection/sessions/{session_id}/stop").status_code == 200
-            ended = client.get(f"/api/detection/sessions/{session_id}").json()
-            assert ended["state"] == "completed"
-            assert ended["judgment"] == {"version": 1, "scope": "final", "outcome": "pass"}
-            report = wait_for(
-                lambda: client.get(f"/api/detection/sessions/{session_id}").json()["plugin_end"],
-                platform_process,
-            )
-            assert report["status"] == "finished", report
-            assert station_process.poll() is None
-        assert station_process.returncode == 0
+        assert client.get(f"/api/projects/{project.id}").status_code == 200
     assert platform_process.returncode == 0
 
 

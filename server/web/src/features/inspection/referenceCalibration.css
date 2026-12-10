@@ -1,0 +1,74 @@
+.calibration-dialog .ant-modal-header {
+  margin-bottom: 14px;
+}
+.calibration-caption {
+  flex: 1;
+  min-width: 12ch;
+}
+.calibration-upload .ant-upload-drag {
+  background: var(--ant-color-fill-quaternary);
+}
+.calibration-upload .ant-upload-drag .ant-upload-btn {
+  padding: 46px 16px;
+}
+.calibration-upload-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary);
+}
+.calibration-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 18vw, 270px);
+  gap: 20px;
+}
+.calibration-stage {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #1d242d;
+  border-radius: var(--ant-border-radius-lg);
+}
+.calibration-stage img {
+  display: block;
+  width: 100%;
+}
+.calibration-stage svg {
+  cursor: crosshair;
+}
+.calibration-stage svg rect {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2px;
+}
+.calibration-region {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.calibration-thumbnail {
+  display: grid;
+  place-items: center;
+  min-height: 152px;
+  padding: 8px;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  color: var(--ant-color-text-tertiary);
+}
+.calibration-crop {
+  display: block;
+  height: auto;
+}
+.calibration-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+@media (max-width: 720px) {
+  .calibration-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

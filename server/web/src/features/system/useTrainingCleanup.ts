@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { derive as computed, state as ref } from '../../lib/viewModel'
 import { HttpError, message, request } from '../../lib/http'
 
 export interface StorageTask {
