@@ -28,6 +28,8 @@ def main() -> None:
             "if len(sys.argv) == 1:\n"
             "    from ivistek_device.desktop import main\n"
             "else:\n"
+            "    if sys.stdout is not None and not sys.stdout.isatty():\n"
+            "        sys.stdout.reconfigure(encoding='utf-8')\n"
             "    from ivistek_device.__main__ import main\n"
             "raise SystemExit(main())\n"
         )
