@@ -1,7 +1,6 @@
 import argparse
 import csv
 import logging
-import os
 import signal
 import subprocess
 import threading
@@ -17,6 +16,7 @@ from filelock import FileLock
 from ivistek_contracts.v1 import inspection_pb2 as pb
 from ivistek_contracts.v1 import inspection_pb2_grpc as rpc
 from ivistek_runtime.config import Config, Endpoint, Node
+from ivistek_runtime.execution import NO_WINDOW
 from ivistek_runtime.rpc import OPTIONS, bind, connect, credentials
 from ivistek_runtime.shutdown import watch_stop_file
 from pydantic import Field
@@ -55,7 +55,7 @@ def gpu_resources() -> list[pb.DeviceGpu]:
             timeout=3,
             check=True,
             text=True,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=NO_WINDOW,
         )
         devices = []
         for name, usage, used, total in csv.reader(

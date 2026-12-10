@@ -44,7 +44,7 @@
 
 Windows x64 工控机可在「设备管理」下载设备端 ZIP，登记设备后复制连接码。完整解压，双击 `ivistek-device.exe`，粘贴连接码并连接。跨机首次接入时按窗口提示选择双向 TLS 证书。成功后程序加密记住连接信息，下次启动自动连接。上位机默认在本机访问，可从窗口复制凭据。
 
-质量流水线在 Windows 上构建设备端，随后将同一提交的 ZIP 打入前端发布包。本地生成下载文件时，在 Windows x64 的 `station/` 目录运行 `uv run --frozen --no-dev --with pyinstaller==6.17.0 python ../shared/tools/build_device_download.py`，再构建网页。
+质量流水线在 Windows 上构建设备端，随后将同一提交的 ZIP 打入前端发布包。本地生成下载文件时，在 Windows x64 的 `station/` 目录运行 `uv run --frozen --no-dev --group bundle python ../shared/tools/build_device_download.py`，再构建网页。
 
 设备端使用 Python 3.13 和 uv，源码安装需要同一版本的 `station/` 与 `shared/`。在工控机的 `station/` 目录执行 `uv sync --frozen --no-dev`，复制 `device.example.toml` 为 `device.local.toml`。在网页中登记设备，将返回的 ID 填入配置，将凭据设置为运行进程的 `IVISTEK_DEVICE_TOKEN`。另生成至少 32 位随机凭据作为 `IVISTEK_CONTROL_TOKEN`，提供给上位机。两个凭据分别用于设备访问平台和上位机调用设备。
 

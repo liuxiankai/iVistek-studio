@@ -41,7 +41,15 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.10.9'
-      - run: uv run --frozen --no-dev --with pyinstaller==6.17.0 python ../shared/tools/build_device_download.py
+      - name: Build and smoke-test the Windows device package
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          uv run --frozen --no-dev --group bundle python ../shared/tools/build_device_download.py 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/device-build.log"
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content "$env:RUNNER_TEMP/device-build.log" -Tail 25 >> $env:GITHUB_STEP_SUMMARY
+            exit $LASTEXITCODE
+          }
         working-directory: station
       - uses: actions/upload-artifact@v4
         with:
