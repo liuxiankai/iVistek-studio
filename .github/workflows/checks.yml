@@ -47,8 +47,11 @@ jobs:
         run: |
           uv run --frozen --no-dev --group bundle python ../shared/tools/build_device_download.py 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/device-build.log"
           if ($LASTEXITCODE -ne 0) {
-            Get-Content "$env:RUNNER_TEMP/device-build.log" -Tail 25 >> $env:GITHUB_STEP_SUMMARY
-            exit $LASTEXITCODE
+            $tail = Get-Content "$env:RUNNER_TEMP/device-build.log" -Tail 25
+            $tail >> $env:GITHUB_STEP_SUMMARY
+            $cause = $tail | Where-Object { $_ -match 'Error:|Exception:|failed to|Caused by:' } | Select-Object -First 4
+            Write-Output "::error title=Device package::$($cause -join ' / ')"
+            exit 1
           }
         working-directory: station
       - uses: actions/upload-artifact@v4
